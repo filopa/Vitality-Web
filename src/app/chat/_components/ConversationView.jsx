@@ -28,8 +28,11 @@ import {
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useCall } from "@/app/_components/calls/CallProvider";
+import SmartVideoPlayer, {
+  notifyMediaPlay,
+} from "@/app/_components/media/SmartVideoPlayer";
 import DoctorRecordAccessButton from "@/app/_components/records/DoctorRecordAccessButton";
 import ConfirmDialog from "@/app/_components/ui/ConfirmDialog";
 import ThemeToggle from "@/app/theme-toggle";
@@ -204,6 +207,8 @@ function ChatImage({ media }) {
 }
 
 function ChatAudioPlayer({ media, isMe }) {
+  const playerId = useId();
+  const { call: activeCall, starting: startingCall } = useCall();
   const audioRef = useRef(null);
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -214,6 +219,28 @@ function ChatAudioPlayer({ media, isMe }) {
       : 0;
   const [duration, setDuration] = useState(fallbackDuration);
   const [playError, setPlayError] = useState("");
+
+  // Pause automatically when a call starts/rings or when another audio/video starts playing
+  useEffect(() => {
+    if ((activeCall || startingCall) && audioRef.current && !audioRef.current.paused) {
+      audioRef.current.pause();
+    }
+  }, [activeCall, startingCall]);
+
+  useEffect(() => {
+    const handleOtherMediaPlay = (event) => {
+      if (
+        event.detail?.sourceId !== playerId &&
+        audioRef.current &&
+        !audioRef.current.paused
+      ) {
+        audioRef.current.pause();
+      }
+    };
+    window.addEventListener("vitality:media-play", handleOtherMediaPlay);
+    return () =>
+      window.removeEventListener("vitality:media-play", handleOtherMediaPlay);
+  }, [playerId]);
 
   const bars = useMemo(
     () => resampleWaveform(media.waveform, WAVEFORM_BARS),
@@ -232,6 +259,7 @@ function ChatAudioPlayer({ media, isMe }) {
 
     if (audio.paused) {
       if (audio.ended) audio.currentTime = 0;
+      notifyMediaPlay(playerId);
       try {
         audio.playbackRate = playbackRate;
         await audio.play();
@@ -260,7 +288,7 @@ function ChatAudioPlayer({ media, isMe }) {
 
   return (
     <div
-      className={`mb-1.5 flex w-[min(74vw,290px)] items-center gap-2.5 rounded-2xl border px-3 py-2.5 ${
+      className={`mb-1.5 flex w-[min(66vw,260px)] max-w-full items-center gap-2.5 rounded-2xl border px-3 py-2.5 ${
         isMe
           ? "border-primary-foreground/20 bg-black/15"
           : "border-border/60 bg-background/85"
@@ -386,19 +414,14 @@ function ChatAudioPlayer({ media, isMe }) {
 function ChatMedia({ media, isMe }) {
   if (media.provider === "bunny" && media.kind === "video") {
     return (
-      <div className="mb-2 w-full max-w-[320px] overflow-hidden rounded-2xl border border-white/10 bg-black shadow-md">
-        <div className="relative aspect-video w-full bg-black">
-          <iframe
-            src={media.embedUrl}
-            title={media.name || "Shared video"}
-            allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
-            allowFullScreen
-            loading="lazy"
-            referrerPolicy="origin"
-            className="absolute inset-0 size-full border-0"
-          />
-        </div>
-        <div className="flex items-center justify-between gap-3 px-3 py-2.5 text-white">
+      <div className="mb-2 w-[min(68vw,300px)] max-w-full overflow-hidden rounded-2xl border border-white/10 bg-black shadow-md">
+        <SmartVideoPlayer
+          embedUrl={media.embedUrl}
+          title={media.name || "Shared video"}
+          subtitle="Tap to play"
+          className="aspect-video w-full"
+        />
+        <div className="flex items-center justify-between gap-3 px-3 py-2 text-white">
           <span className="min-w-0 truncate text-xs font-semibold">
             {media.name || "Video"}
           </span>
@@ -599,12 +622,12 @@ function MessageBubble({
         {!isMe && <Avatar name={peerName} photo={peerAvatar} size="size-7" />}
 
         <div
-          className={`relative flex flex-col rounded-2xl px-3.5 py-2.5 shadow-sm ${
+          className={`relative flex min-w-0 flex-col rounded-2xl px-3.5 py-2.5 shadow-sm ${
             isMe
               ? "rounded-br-sm bg-primary text-primary-foreground"
               : "rounded-bl-sm border border-border/50 bg-surface text-foreground"
           }`}
-          style={{ maxWidth: "min(82vw, 380px)" }}
+          style={{ maxWidth: "min(80vw, 360px)" }}
         >
           {msg.reply && (
             <div

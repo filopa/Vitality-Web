@@ -20,6 +20,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import SmartVideoPlayer from "@/app/_components/media/SmartVideoPlayer";
 import PostShareDialog from "@/app/home/PostShareDialog";
 import { useApp } from "@/lib/AppProvider";
 import { authedFetch } from "@/lib/client/api";
@@ -65,17 +66,12 @@ function PostMedia({ post }) {
 
   if (post.media?.provider === "bunny" && post.media.embedUrl) {
     return (
-      <div className="relative mx-auto aspect-video max-h-[75dvh] w-full overflow-hidden bg-black">
-        <iframe
-          src={post.media.embedUrl}
-          title={`${authorName}'s video`}
-          className="absolute inset-0 size-full border-0"
-          loading="lazy"
-          allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
-          allowFullScreen
-          referrerPolicy="origin"
-        />
-      </div>
+      <SmartVideoPlayer
+        embedUrl={post.media.embedUrl}
+        title={`${authorName}'s video`}
+        subtitle="Tap to play video"
+        className="mx-auto aspect-video max-h-[75dvh] w-full"
+      />
     );
   }
 

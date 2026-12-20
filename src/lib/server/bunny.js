@@ -66,11 +66,12 @@ export function getBunnyEmbedUrl(videoId, { requireSigned = false } = {}) {
   if (!libraryId) throw new Error("Bunny Stream library ID is missing.");
   const embedUrl = `https://player.mediadelivery.net/embed/${libraryId}/${videoId}`;
   const securityKey = process.env.BUNNY_STREAM_SECURITY_KEY?.trim();
+  const baseParams = "autoplay=false&preload=false&responsive=true";
   if (!securityKey) {
     if (requireSigned && process.env.NODE_ENV === "production") {
       return null;
     }
-    return embedUrl;
+    return `${embedUrl}?${baseParams}`;
   }
 
   // Align expiry to fixed 6-hour windows so the signed embed URL stays stable
@@ -82,7 +83,7 @@ export function getBunnyEmbedUrl(videoId, { requireSigned = false } = {}) {
   const token = createHash("sha256")
     .update(`${securityKey}${videoId}${expires}`)
     .digest("hex");
-  return `${embedUrl}?token=${token}&expires=${expires}`;
+  return `${embedUrl}?token=${token}&expires=${expires}&${baseParams}`;
 }
 
 export async function createBunnyUpload({ title }) {
