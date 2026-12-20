@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
 import { signOut } from "firebase/auth";
+import { useState } from "react";
 import { authedFetch } from "@/lib/client/api";
+import { removeCurrentCallPushSubscription } from "@/lib/client/call-push";
 import { auth } from "@/lib/firebase";
 
 export function AccountActions() {
@@ -13,11 +14,12 @@ export function AccountActions() {
   async function handleSignOut() {
     setError("");
     try {
+      await removeCurrentCallPushSubscription();
       await signOut(auth);
       window.location.assign("/");
     } catch (err) {
       console.error("Firebase sign-out failed:", err);
-      setError("We couldn't sign you out. Please try again.");
+      setError(err.message || "We couldn't sign you out. Please try again.");
     }
   }
 
@@ -25,6 +27,7 @@ export function AccountActions() {
     setDeleting(true);
     setError("");
     try {
+      await removeCurrentCallPushSubscription();
       const res = await authedFetch("/api/auth/user", { method: "DELETE" });
       const json = await res.json();
       if (!res.ok || !json.success) throw new Error(json.message);
@@ -40,7 +43,9 @@ export function AccountActions() {
       window.location.assign("/");
     } catch (err) {
       console.error("Account deletion failed:", err);
-      setError(err.message || "We couldn't delete your account. Please try again.");
+      setError(
+        err.message || "We couldn't delete your account. Please try again.",
+      );
       setDeleting(false);
     }
   }
@@ -50,7 +55,11 @@ export function AccountActions() {
       {!confirming ? (
         <>
           <div className="flex items-center gap-4 text-muted">
-            <button type="button" onClick={handleSignOut} className="hover:text-foreground hover:underline">
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="hover:text-foreground hover:underline"
+            >
               Sign out
             </button>
             <span aria-hidden>·</span>
@@ -62,18 +71,33 @@ export function AccountActions() {
               Delete account
             </button>
           </div>
-          {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
+          {error && (
+            <p role="alert" className="text-xs text-red-600">
+              {error}
+            </p>
+          )}
         </>
       ) : (
-        <div role="alertdialog" aria-labelledby="delete-title" className="w-full rounded-2xl border border-red-200 bg-red-50 p-4 text-center dark:border-red-900 dark:bg-red-950/40">
-          <p id="delete-title" className="font-semibold text-red-700 dark:text-red-300">
+        <div
+          role="alertdialog"
+          aria-labelledby="delete-title"
+          className="w-full rounded-2xl border border-red-200 bg-red-50 p-4 text-center dark:border-red-900 dark:bg-red-950/40"
+        >
+          <p
+            id="delete-title"
+            className="font-semibold text-red-700 dark:text-red-300"
+          >
             Delete your account?
           </p>
           <p className="mt-1 text-xs text-red-600 dark:text-red-400">
-            This permanently deletes your account and data. It can&apos;t be undone.
+            This permanently deletes your account and data. It can&apos;t be
+            undone.
           </p>
           {error && (
-            <p role="alert" className="mt-2 text-xs text-red-700 dark:text-red-300">
+            <p
+              role="alert"
+              className="mt-2 text-xs text-red-700 dark:text-red-300"
+            >
               {error}
             </p>
           )}

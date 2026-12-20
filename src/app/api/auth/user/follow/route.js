@@ -1,4 +1,5 @@
 import { authenticate, fail, ok } from "@/lib/server/api";
+import { isValidPostId } from "@/lib/server/post-interactions";
 import { followUser, getFollowing, unfollowUser } from "@/lib/server/users";
 
 /** GET /api/auth/user/follow — returns the list of users the current user follows */
@@ -27,9 +28,10 @@ export async function POST(request) {
     return fail(400, "INVALID_BODY", "Expected valid JSON body.");
   }
 
-  const { targetUid } = body || {};
-  if (!targetUid) {
-    return fail(400, "VALIDATION_ERROR", "targetUid is required.");
+  const targetUid =
+    typeof body?.targetUid === "string" ? body.targetUid.trim() : "";
+  if (!isValidPostId(targetUid)) {
+    return fail(400, "VALIDATION_ERROR", "A valid targetUid is required.");
   }
 
   try {
@@ -46,10 +48,14 @@ export async function DELETE(request) {
   if (error) return error;
 
   const url = new URL(request.url);
-  const targetUid = url.searchParams.get("targetUid");
+  const targetUid = (url.searchParams.get("targetUid") ?? "").trim();
 
-  if (!targetUid) {
-    return fail(400, "VALIDATION_ERROR", "targetUid query param is required.");
+  if (!isValidPostId(targetUid)) {
+    return fail(
+      400,
+      "VALIDATION_ERROR",
+      "A valid targetUid query param is required.",
+    );
   }
 
   try {

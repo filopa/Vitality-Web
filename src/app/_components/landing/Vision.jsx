@@ -13,8 +13,8 @@ export default function Vision() {
           </Heading>
           <p className="mt-4 max-w-md text-sm leading-relaxed text-slate-600 dark:text-slate-300">
             Health is not just about treatment — it&apos;s about people, trust, and meaningful connections. Vitality
-            aims to create a digital space where doctors and patients can interact, share knowledge, and support each
-            other on their healthcare journeys.
+            aims to create a digital space where community members and verified healthcare professionals can interact,
+            share knowledge, and support one another.
           </p>
         </div>
 

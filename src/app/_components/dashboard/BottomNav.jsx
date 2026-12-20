@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { CHAT_ITEM, NAV_ITEMS } from "@/lib/dashboard-data";
-import ThemeToggle from "@/app/theme-toggle";
+
 const isActive = (pathname, href) =>
   pathname === href || pathname.startsWith(`${href}/`);
 
@@ -55,7 +55,6 @@ export default function BottomNav() {
         <div
           className={`grid size-[66px] place-items-center rounded-full shadow-[0_4px_8px_rgba(0,0,0,0.05)] ${GLASS}`}
         >
-          
           <NavItem
             item={CHAT_ITEM}
             active={isActive(pathname, CHAT_ITEM.href)}
@@ -78,7 +77,6 @@ export default function BottomNav() {
           />
         ))}
         <div className="mt-auto flex flex-col items-center  justify-center gap-2 ">
-
           <div>
             <NavItem
               item={CHAT_ITEM}

@@ -11,11 +11,13 @@ import {
   clearSignupVerificationCode,
   completeSignupVerificationTicket,
 } from "@/lib/server/signup-verification";
+import { buildSearchFields } from "@/lib/server/user-search";
 import {
   isValidEmail,
   isValidName,
   isValidUsername,
   USERNAME_ERROR_MESSAGE,
+  validateBirthday,
 } from "@/lib/validations";
 
 export async function POST(request) {
@@ -24,12 +26,18 @@ export async function POST(request) {
     body = await request.json();
   } catch {
     return Response.json(
-      { success: false, code: "VALIDATION_ERROR", message: "Invalid JSON body." },
+      {
+        success: false,
+        code: "VALIDATION_ERROR",
+        message: "Invalid JSON body.",
+      },
       { status: 400 },
     );
   }
 
-  const authenticated = await authenticate(request, { allowMissingProfile: true });
+  const authenticated = await authenticate(request, {
+    allowMissingProfile: true,
+  });
   if (authenticated.error) return authenticated.error;
 
   const { decoded } = authenticated;
@@ -44,8 +52,12 @@ export async function POST(request) {
     requestedType,
     verificationTicket,
   } = body ?? {};
-  const normalizedEmail = String(email ?? "").trim().toLowerCase();
-  const normalizedUsername = String(username ?? "").trim().toLowerCase();
+  const normalizedEmail = String(email ?? "")
+    .trim()
+    .toLowerCase();
+  const normalizedUsername = String(username ?? "")
+    .trim()
+    .toLowerCase();
   const normalizedName = typeof name === "string" ? name.trim() : "";
   const normalizedGender =
     typeof gender === "string" ? gender.trim().toLowerCase() : "";
@@ -63,8 +75,12 @@ export async function POST(request) {
   if (!normalizedName || !isValidName(normalizedName)) {
     errors.name = "Name must be between 2 and 50 characters.";
   }
-  if (!isValidEmail(normalizedEmail) || normalizedEmail !== decoded.email?.toLowerCase()) {
-    errors.email = "The signup email must match the authenticated Firebase account.";
+  if (
+    !isValidEmail(normalizedEmail) ||
+    normalizedEmail !== decoded.email?.toLowerCase()
+  ) {
+    errors.email =
+      "The signup email must match the authenticated Firebase account.";
   }
   if (!isValidUsername(normalizedUsername)) {
     errors.username = USERNAME_ERROR_MESSAGE;
@@ -74,6 +90,10 @@ export async function POST(request) {
   }
   if (!["male", "female"].includes(normalizedGender)) {
     errors.gender = "Please select a valid gender.";
+  }
+  const birthdayError = validateBirthday(normalizedBirthday);
+  if (birthdayError) {
+    errors.birthday = birthdayError;
   }
   if (phone && !normalizedCountry) {
     errors.country = "Select a valid country for your phone number.";
@@ -86,7 +106,8 @@ export async function POST(request) {
     verificationTicket.length < 32 ||
     decoded.firebase?.sign_in_provider !== "password"
   ) {
-    errors.verificationTicket = "Verify your email address before creating an account.";
+    errors.verificationTicket =
+      "Verify your email address before creating an account.";
   }
 
   if (Object.keys(errors).length) {
@@ -163,7 +184,8 @@ export async function POST(request) {
       username: normalizedUsername,
       phone: normalizedPhone,
       country:
-        normalizedCountry || (typeof country === "string" ? country.trim() : ""),
+        normalizedCountry ||
+        (typeof country === "string" ? country.trim() : ""),
       gender: normalizedGender,
       birthday: normalizedBirthday,
       bio: "",
@@ -174,6 +196,12 @@ export async function POST(request) {
       active: true,
       lastSeen: Date.now(),
       family: {},
+      ...buildSearchFields({
+        name: normalizedName,
+        username: normalizedUsername,
+        email: normalizedEmail,
+        phone: normalizedPhone,
+      }),
     };
 
     let created = false;
@@ -189,7 +217,11 @@ export async function POST(request) {
     const savedProfile = transaction.snapshot.val();
     if (savedProfile.email?.toLowerCase() !== normalizedEmail) {
       return Response.json(
-        { success: false, code: "PROFILE_CONFLICT", message: "This account already has a profile." },
+        {
+          success: false,
+          code: "PROFILE_CONFLICT",
+          message: "This account already has a profile.",
+        },
         { status: 409 },
       );
     }
@@ -203,7 +235,10 @@ export async function POST(request) {
       { status: created ? 201 : 200 },
     );
   } catch (error) {
-    console.error("Firebase-authenticated signup profile creation failed:", error);
+    console.error(
+      "Firebase-authenticated signup profile creation failed:",
+      error,
+    );
     return Response.json(
       {
         success: false,

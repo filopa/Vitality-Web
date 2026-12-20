@@ -1,12 +1,26 @@
-import { adminAuth, adminRTDB } from "@/lib/firebase-admin";
+import {
+  adminAuth,
+  adminRTDB,
+  adminStorage,
+  firebaseStorageBucket,
+} from "@/lib/firebase-admin";
+import { deleteBunnyVideo } from "@/lib/server/bunny";
 import { syncPublicProfile } from "@/lib/server/public-profiles";
+import {
+  deleteObject,
+  deletePrivateObjectsByPrefix,
+  keyFromPublicUrl,
+} from "@/lib/server/storage";
+import { buildSearchFields } from "@/lib/server/user-search";
 
+const SAFE_UID = /^[A-Za-z0-9_-]{1,128}$/;
 const userRef = (uid) => adminRTDB.ref(`users/${uid}`);
 
 export async function getUser(uid) {
+  if (typeof uid !== "string" || !SAFE_UID.test(uid)) return null;
   const snap = await userRef(uid).get();
   if (!snap.exists()) return null;
-  const user = snap.val();
+  const user = { uid, ...snap.val() };
 
   // If real createdAt is missing in RTDB, retrieve real creation time from Firebase Auth
   if (!user.createdAt && uid) {
@@ -16,69 +30,15 @@ export async function getUser(uid) {
         user.createdAt = authUser.metadata.creationTime;
         userRef(uid)
           .update({ createdAt: user.createdAt })
-          .catch(() => {});
+          .catch((error) =>
+            console.error(
+              "Could not persist the account creation date:",
+              error,
+            ),
+          );
       }
-    } catch {
-      // Ignore if auth user lookup fails
-    }
-  }
-
-  if (user.type === "doctor") {
-    try {
-      const certSnap = await adminRTDB.ref(`doctorCertificates/${uid}`).get();
-      if (certSnap.exists()) {
-        const certsVal = certSnap.val();
-        user.certificates = Object.keys(certsVal).map((key) => ({
-          ...certsVal[key],
-          certId: certsVal[key].certId || key,
-        }));
-      } else {
-        user.certificates = [];
-      }
-
-      // Map Step 2: Professional Verification fields from certificates.
-      // Strategy: first cert created = license cert (required in signup),
-      // second cert (if any) = degree cert (optional in signup).
-      // Also support title-based matching as fallback.
-      const sortedCerts = [...user.certificates].sort(
-        (a, b) => (a.createdAt || 0) - (b.createdAt || 0),
-      );
-
-      const licenseCert =
-        sortedCerts.find((c) => c.title?.toLowerCase().includes("license")) ||
-        sortedCerts[0];
-
-      const degreeCert =
-        sortedCerts.find(
-          (c) =>
-            c !== licenseCert &&
-            (c.title?.toLowerCase().includes("degree") ||
-              c.title?.toLowerCase().includes("m.d.") ||
-              c.title?.toLowerCase().includes("bachelor") ||
-              c.title?.toLowerCase().includes("mbbs") ||
-              c.title?.toLowerCase().includes("mbbch") ||
-              c.title?.toLowerCase().includes("diploma")),
-        ) || sortedCerts.find((c) => c !== licenseCert);
-
-      // Flat license fields (specialty + licenseNumber already on users/{uid})
-      user.licenseIssuer = licenseCert?.issuer || user.licenseIssuer || "";
-      user.licenseYear = licenseCert?.issueYear || user.licenseYear || "";
-      user.licenseDoc = licenseCert?.mediaUrl?.[0] || user.licenseDoc || "";
-      user.licenseStatus =
-        licenseCert?.verificationStatus ||
-        (user.verified ? "approved" : "padding");
-
-      // Flat degree fields
-      user.degreeTitle = degreeCert?.title || user.degreeTitle || "";
-      user.degreeIssuer = degreeCert?.issuer || user.degreeIssuer || "";
-      user.degreeYear = degreeCert?.issueYear || user.degreeYear || "";
-      user.degreeDoc = degreeCert?.mediaUrl?.[0] || user.degreeDoc || "";
-      user.degreeStatus =
-        degreeCert?.verificationStatus ||
-        (user.verified ? "approved" : "padding");
-    } catch (err) {
-      console.error("Failed to fetch doctor certificates:", err);
-      user.certificates = [];
+    } catch (error) {
+      console.error("Could not retrieve account creation date:", error);
     }
   }
 
@@ -139,7 +99,9 @@ export async function getUser(uid) {
  *   followers/{uidB}/{uidA}
  */
 export async function followUser(uidA, uidB) {
-  if (!uidA || !uidB) throw new Error("Missing UIDs.");
+  if (!SAFE_UID.test(String(uidA ?? "")) || !SAFE_UID.test(String(uidB ?? ""))) {
+    throw new Error("Invalid UID.");
+  }
   if (uidA === uidB) throw new Error("You cannot follow yourself.");
 
   const targetUser = await getUser(uidB);
@@ -160,7 +122,9 @@ export async function followUser(uidA, uidB) {
  *   followers/{uidB}/{uidA}
  */
 export async function unfollowUser(uidA, uidB) {
-  if (!uidA || !uidB) throw new Error("Missing UIDs.");
+  if (!SAFE_UID.test(String(uidA ?? "")) || !SAFE_UID.test(String(uidB ?? ""))) {
+    throw new Error("Invalid UID.");
+  }
 
   await adminRTDB.ref().update({
     [`following/${uidA}/${uidB}`]: null,
@@ -191,7 +155,10 @@ export async function getFollowing(uid) {
           name: u.name || u.username || "Vitality User",
           username: u.username || "",
           type: u.type || "user",
-          photo: u.urlProfile || u.photoURL || u.avatarURL || "",
+          verified: u.type === "doctor" && u.verified === true,
+          specialty: u.specialty || null,
+          photo:
+            u.urlProfile || u.photoURL || u.avatarURL || u.urlAvatar || "",
           followedAt: followingMap[targetUid],
         };
       } catch {
@@ -208,9 +175,11 @@ export async function getUserByIdOrUsername(identifier) {
   if (!identifier || typeof identifier !== "string") return null;
   const cleanId = identifier.trim();
 
-  // 1) Check direct lookup by UID
-  const directUser = await getUser(cleanId);
-  if (directUser) return directUser;
+  // 1) Check direct lookup by UID (only when valid RTDB key)
+  if (SAFE_UID.test(cleanId)) {
+    const directUser = await getUser(cleanId);
+    if (directUser) return directUser;
+  }
 
   // 2) Query by lowercase username
   try {
@@ -268,6 +237,11 @@ export async function saveProfile(decoded, profile) {
     termsAcceptedAt: now,
     updatedAt: now,
     ...(existing ? {} : { createdAt: now }),
+    ...buildSearchFields({
+      ...existing,
+      ...profile,
+      email: existing?.email ?? decoded.email ?? "",
+    }),
   });
 
   const updatedSnap = await userReference.get();
@@ -276,7 +250,7 @@ export async function saveProfile(decoded, profile) {
   return updatedUser;
 }
 
-/** Updates user profile fields, vitals, emergency contact, or photos while preserving email. */
+/** Updates allowed user profile fields while preserving protected account data. */
 export async function updateUserProfile(uid, updates) {
   const userReference = userRef(uid);
   const existingSnap = await userReference.get();
@@ -285,153 +259,37 @@ export async function updateUserProfile(uid, updates) {
   }
 
   const existingUser = existingSnap.val();
-
-  // Keep account type immutable during profile updates.
-  const {
-    email: _email,
-    uid: _uid,
-    password: _password,
-    type: _type,
-    role: _role,
-    verified: _verified,
-    requestedType: _requestedType,
-    active: _active,
-    followersCount: _followersCount,
-    followingCount: _followingCount,
-    ...cleanUpdates
-  } = updates;
+  const allowedFields = new Set([
+    "username",
+    "name",
+    "phone",
+    "country",
+    "gender",
+    "birthday",
+    "bio",
+    "showFollowers",
+    "vitals",
+    "emergencyContact",
+  ]);
+  const cleanUpdates = Object.fromEntries(
+    Object.entries(updates).filter(([field]) => allowedFields.has(field)),
+  );
+  if (cleanUpdates.vitals) {
+    cleanUpdates.vitals = {
+      ...cleanUpdates.vitals,
+      lastSynced: new Date().toISOString(),
+    };
+  }
 
   const now = Date.now();
   const payload = {
     ...cleanUpdates,
+    ...buildSearchFields({ ...existingUser, ...cleanUpdates }),
     lastSeen: now,
     updatedAt: new Date().toISOString(),
   };
 
-  // Sync photo keys if any photo is passed
-  if (cleanUpdates.urlProfile || cleanUpdates.photoURL) {
-    const photo = cleanUpdates.urlProfile || cleanUpdates.photoURL;
-    payload.urlProfile = photo;
-    payload.photoURL = photo;
-    payload.urlAvatar =
-      cleanUpdates.urlAvatar || cleanUpdates.avatarURL || photo;
-    payload.avatarURL = payload.urlAvatar;
-  }
-
   await userReference.update(payload);
-
-  // Sync doctor certificates if doctor verification fields are updated
-  if (
-    existingUser?.type === "doctor" &&
-    (cleanUpdates.specialty ||
-      cleanUpdates.licenseNumber ||
-      cleanUpdates.licenseIssuer ||
-      cleanUpdates.licenseYear ||
-      cleanUpdates.licenseDoc ||
-      cleanUpdates.degreeTitle ||
-      cleanUpdates.degreeIssuer ||
-      cleanUpdates.degreeYear ||
-      cleanUpdates.degreeDoc)
-  ) {
-    try {
-      const certSnap = await adminRTDB.ref(`doctorCertificates/${uid}`).get();
-      const certs = certSnap.exists() ? certSnap.val() : {};
-
-      // 1) License record
-      let licenseKey = Object.keys(certs).find(
-        (k) =>
-          certs[k].title?.toLowerCase().includes("license") ||
-          (!certs[k].title?.toLowerCase().includes("degree") &&
-            certs[k].issuer),
-      );
-      if (!licenseKey) licenseKey = crypto.randomUUID();
-
-      const specialty =
-        cleanUpdates.specialty ||
-        existingUser.specialty ||
-        "Medical Specialist";
-      const licenseIssuer =
-        cleanUpdates.licenseIssuer ||
-        existingUser.licenseIssuer ||
-        certs[licenseKey]?.issuer ||
-        "State Medical Licensing Authority";
-      const licenseYear =
-        cleanUpdates.licenseYear ||
-        existingUser.licenseYear ||
-        certs[licenseKey]?.issueYear ||
-        new Date().getFullYear();
-      const licenseDoc =
-        cleanUpdates.licenseDoc ||
-        existingUser.licenseDoc ||
-        certs[licenseKey]?.mediaUrl?.[0] ||
-        "license_document.pdf";
-
-      certs[licenseKey] = {
-        certId: licenseKey,
-        uid,
-        title: `Medical License – ${specialty}`,
-        issuer: licenseIssuer,
-        issueYear: Number(licenseYear) || 0,
-        mediaUrl: [licenseDoc],
-        isVerified: existingUser.verified ?? false,
-        verificationStatus: certs[licenseKey]?.verificationStatus || "padding",
-        createdAt: certs[licenseKey]?.createdAt || now,
-        updatedAt: now,
-      };
-
-      // 2) Degree record (if provided)
-      if (
-        cleanUpdates.degreeTitle ||
-        cleanUpdates.degreeIssuer ||
-        cleanUpdates.degreeYear ||
-        cleanUpdates.degreeDoc
-      ) {
-        let degreeKey = Object.keys(certs).find((k) => k !== licenseKey);
-        if (!degreeKey) degreeKey = crypto.randomUUID();
-
-        const degreeTitle =
-          cleanUpdates.degreeTitle ||
-          existingUser.degreeTitle ||
-          certs[degreeKey]?.title ||
-          "Doctor of Medicine (M.D.)";
-        const degreeIssuer =
-          cleanUpdates.degreeIssuer ||
-          existingUser.degreeIssuer ||
-          certs[degreeKey]?.issuer ||
-          "Accredited Medical University";
-        const degreeYear =
-          cleanUpdates.degreeYear ||
-          existingUser.degreeYear ||
-          certs[degreeKey]?.issueYear ||
-          new Date().getFullYear();
-        const degreeDoc =
-          cleanUpdates.degreeDoc ||
-          existingUser.degreeDoc ||
-          certs[degreeKey]?.mediaUrl?.[0] ||
-          "degree_document.pdf";
-
-        certs[degreeKey] = {
-          certId: degreeKey,
-          uid,
-          title: degreeTitle,
-          issuer: degreeIssuer,
-          issueYear: Number(degreeYear) || 0,
-          mediaUrl: [degreeDoc],
-          isVerified: existingUser.verified ?? false,
-          verificationStatus: certs[degreeKey]?.verificationStatus || "padding",
-          createdAt: certs[degreeKey]?.createdAt || now,
-          updatedAt: now,
-        };
-      }
-
-      await adminRTDB.ref(`doctorCertificates/${uid}`).set(certs);
-    } catch (err) {
-      console.error(
-        "Failed to sync doctor certificates in updateUserProfile:",
-        err,
-      );
-    }
-  }
 
   const updatedUser = await getUser(uid);
   await syncPublicProfile(uid);
@@ -439,15 +297,134 @@ export async function updateUserProfile(uid, updates) {
 }
 
 export async function deleteUserData(uid) {
-  const [followersSnapshot, followingSnapshot, familySnapshot] =
-    await Promise.all([
-      adminRTDB.ref(`followers/${uid}`).get(),
-      adminRTDB.ref(`following/${uid}`).get(),
-      adminRTDB.ref(`family/${uid}`).get(),
-    ]);
+  if (!SAFE_UID.test(String(uid ?? ""))) {
+    throw new Error("Invalid user ID.");
+  }
+
+  const [
+    userSnapshot,
+    followersSnapshot,
+    followingSnapshot,
+    familySnapshot,
+    pushSubscriptionsSnapshot,
+    postsSnapshot,
+    archivedPostsSnapshot,
+    recordsSnapshot,
+  ] = await Promise.all([
+    adminRTDB.ref(`users/${uid}`).get(),
+    adminRTDB.ref(`followers/${uid}`).get(),
+    adminRTDB.ref(`following/${uid}`).get(),
+    adminRTDB.ref(`family/${uid}`).get(),
+    adminRTDB
+      .ref("callPushSubscriptions")
+      .orderByChild("uid")
+      .equalTo(uid)
+      .get(),
+    adminRTDB.ref(`posts/${uid}`).get(),
+    adminRTDB.ref(`archivedPosts/${uid}`).get(),
+    adminRTDB.ref(`medicalRecords/${uid}`).get(),
+  ]);
+
+  const userVal = userSnapshot.val() ?? {};
+  const pushSubscriptionIds = Object.keys(
+    pushSubscriptionsSnapshot.val() ?? {},
+  );
   const followerUids = Object.keys(followersSnapshot.val() ?? {});
   const followingUids = Object.keys(followingSnapshot.val() ?? {});
   const familyUids = Object.keys(familySnapshot.val() ?? {});
+
+  // 1) Clean up legacy Firebase Storage files if configured
+  if (firebaseStorageBucket) {
+    try {
+      const bucket = adminStorage.bucket(firebaseStorageBucket);
+      const verificationPrefixes = [
+        `doctor-verification/${uid}/`,
+        `doctor-verification-staging/${uid}/`,
+      ];
+      const verificationFiles = await Promise.all(
+        verificationPrefixes.map(async (prefix) => {
+          const [files] = await bucket.getFiles({ prefix });
+          return files;
+        }),
+      );
+      await Promise.all(
+        verificationFiles
+          .flat()
+          .map((file) => file.delete({ ignoreNotFound: true })),
+      );
+    } catch (storageError) {
+      console.error("Legacy Firebase Storage cleanup warning:", storageError);
+    }
+  }
+
+  // 2) Clean up private Backblaze B2 objects (doctor docs, achievements, medical records)
+  await Promise.all(
+    [
+      `doctor-verification/${uid}/`,
+      `doctor-verification-staging/${uid}/`,
+      `doctor-achievements/${uid}/`,
+      `doctor-achievements-staging/${uid}/`,
+      `medical-records/${uid}/`,
+    ].map((prefix) =>
+      deletePrivateObjectsByPrefix(prefix).catch((err) =>
+        console.error(`Private B2 cleanup failed for ${prefix}:`, err),
+      ),
+    ),
+  );
+
+  // 3) Clean up public B2 objects (avatars, post images, legacy public medical records) and Bunny videos
+  const publicKeysToDelete = new Set();
+  const bunnyVideosToDelete = new Set();
+  for (const avatarField of [
+    userVal.avatarURL,
+    userVal.photoURL,
+    userVal.urlProfile,
+    userVal.urlAvatar,
+  ]) {
+    const key = keyFromPublicUrl(avatarField);
+    if (key?.startsWith(`avatars/${uid}/`)) publicKeysToDelete.add(key);
+  }
+
+  const allPosts = [
+    ...Object.entries(postsSnapshot.val() ?? {}),
+    ...Object.entries(archivedPostsSnapshot.val() ?? {}),
+  ];
+  const feedPostIds = [];
+  for (const [, post] of allPosts) {
+    if (post?.feedPostId && SAFE_UID.test(post.feedPostId)) {
+      feedPostIds.push(post.feedPostId);
+    }
+    if (post?.media?.provider === "bunny" && post.media.videoId) {
+      bunnyVideosToDelete.add(post.media.videoId);
+    } else if (post?.media?.provider === "b2") {
+      const key = keyFromPublicUrl(post.media.publicUrl);
+      if (key?.startsWith(`posts/images/${uid}/`)) publicKeysToDelete.add(key);
+    }
+  }
+
+  for (const record of Object.values(recordsSnapshot.val() ?? {})) {
+    if (record?.media?.provider === "b2" && record.media.publicUrl) {
+      const key = keyFromPublicUrl(record.media.publicUrl);
+      if (key?.startsWith(`medical-records/${uid}/`)) {
+        publicKeysToDelete.add(key);
+      }
+    }
+  }
+
+  await Promise.all([
+    ...[...publicKeysToDelete].map((key) =>
+      deleteObject(key).catch((err) =>
+        console.error(`Public B2 cleanup failed for ${key}:`, err),
+      ),
+    ),
+    ...[...bunnyVideosToDelete].map((videoId) =>
+      deleteBunnyVideo(videoId).catch((err) =>
+        console.error(`Bunny video cleanup failed for ${videoId}:`, err),
+      ),
+    ),
+  ]);
+
+  // 4) Clean up RTDB records
   const updates = {
     [`users/${uid}`]: null,
     [`publicProfiles/${uid}`]: null,
@@ -456,8 +433,28 @@ export async function deleteUserData(uid) {
     [`following/${uid}`]: null,
     [`family/${uid}`]: null,
     [`doctorCertificates/${uid}`]: null,
+    [`doctorAchievements/${uid}`]: null,
+    [`doctorApplications/${uid}`]: null,
+    [`medicalRecords/${uid}`]: null,
+    [`recordAccess/${uid}`]: null,
+    [`posts/${uid}`]: null,
+    [`archivedPosts/${uid}`]: null,
+    [`moderatedPosts/${uid}`]: null,
+    [`postComments/${uid}`]: null,
+    [`postCommentReplies/${uid}`]: null,
+    [`postCommentEngagement/${uid}`]: null,
+    [`notifications/${uid}`]: null,
   };
 
+  for (const feedPostId of feedPostIds) {
+    updates[`feedPosts/${feedPostId}`] = null;
+  }
+  for (const videoId of bunnyVideosToDelete) {
+    if (SAFE_UID.test(videoId)) updates[`uploads/bunny/${videoId}`] = null;
+  }
+  for (const subscriptionId of pushSubscriptionIds) {
+    updates[`callPushSubscriptions/${subscriptionId}`] = null;
+  }
   for (const followerUid of followerUids) {
     updates[`following/${followerUid}/${uid}`] = null;
   }
@@ -552,8 +549,8 @@ export async function addFamilyMember(uidA, targetUsername, relationshipType) {
 }
 
 export async function removeFamilyMember(uidA, uidB) {
-  if (!uidA || !uidB) {
-    throw new Error("Missing required IDs for family member removal.");
+  if (!SAFE_UID.test(String(uidA ?? "")) || !SAFE_UID.test(String(uidB ?? ""))) {
+    throw new Error("Invalid IDs for family member removal.");
   }
 
   await Promise.all([

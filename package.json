@@ -2,30 +2,45 @@
   "name": "vitality",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": "24.x"
+  },
+  "overrides": {
+    "firebase-admin": {
+      "jwks-rsa": {
+        "jose": "4.15.9"
+      }
+    }
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "lint": "biome check",
     "format": "biome format --write",
+    "admin:set-claim": "node src/scripts/set-admin-claim.mjs",
     "backfill:public-profiles": "node src/scripts/backfill-public-profiles.mjs",
-    "test:database-rules": "firebase emulators:exec --project demo-vitality --only database \"node src/scripts/test-database-rules.mjs\""
+    "test:database-rules": "firebase emulators:exec --project demo-vitality --only database \"node src/scripts/test-database-rules.mjs\"",
+    "test:storage-rules": "firebase emulators:exec --project demo-vitality --only auth,storage \"node src/scripts/test-storage-rules.mjs\""
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1164.0",
     "@aws-sdk/s3-request-presigner": "^3.1164.0",
+    "@google-cloud/storage": "^8.4.0",
     "dotenv": "^18.0.9",
     "firebase": "^13.1.0",
     "firebase-admin": "^14.5.0",
     "firebase-tools": "^15.33.0",
+    "google-auth-library": "^11.3.2",
     "libphonenumber-js": "^1.13.15",
     "lucide-react": "^1.64.0",
-    "next": "^16.4.3",
+    "next": "16.4.6",
     "nodemailer": "^10.3.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "resend": "^6.37.0",
-    "tus-js-client": "^4.3.1"
+    "tus-js-client": "^4.3.1",
+    "web-push": "^4.0.0"
   },
   "devDependencies": {
     "@biomejs/biome": "2.4.2",

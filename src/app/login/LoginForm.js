@@ -1,30 +1,29 @@
 "use client";
 
+import {
+  signInWithEmailAndPassword,
+} from "firebase/auth";
 import { Lock, Mail } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
-import {
-  GoogleAuthProvider,
-  signInWithEmailAndPassword,
-  signInWithPopup,
-} from "firebase/auth";
-import { auth, ensureFirebaseAuthPersistence } from "@/lib/firebase";
-import { authedFetch } from "@/lib/client/api";
 import { useApp } from "@/lib/AppProvider";
+import { getSafeRedirect } from "@/lib/client/redirect";
+import { auth, ensureFirebaseAuthPersistence } from "@/lib/firebase";
+import { useGoogleSignIn } from "@/lib/client/use-google-sign-in";
 import { InputField } from "../_components/Inputfield";
 
 // ─── Google Sign-in button ────────────────────────────────────────────────────
 
-function GoogleButton({ loading, onClick }) {
+function GoogleButton({ loading, disabled, onClick }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      disabled={loading}
+      disabled={disabled}
       className="flex h-14 w-full items-center justify-center gap-3 rounded-full border border-border bg-surface font-semibold text-surface-foreground shadow-sm transition hover:bg-accent focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-60"
     >
-      <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden>
+      <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
         <path
           fill="#EA4335"
           d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
@@ -59,21 +58,6 @@ function OrDivider() {
   );
 }
 
-// ─── Redirect safety ──────────────────────────────────────────────────────────
-
-const DEFAULT_REDIRECT = "/home";
-
-/**
- * Only same-site relative paths are allowed.
- * Rejects: external URLs, protocol-relative "//host", backslashes ("/\host"),
- * and control characters (browsers strip tabs/newlines, so "/\t/host" becomes "//host").
- */
-function getSafeRedirect(value) {
-  if (typeof value !== "string" || !value.startsWith("/")) return DEFAULT_REDIRECT;
-  if (value.startsWith("//") || /[\u0000-\u001F\u007F\\]/.test(value)) return DEFAULT_REDIRECT;
-  return value;
-}
-
 // ─── Login Form Component ─────────────────────────────────────────────────────
 
 export function LoginForm() {
@@ -82,9 +66,13 @@ export function LoginForm() {
   const searchParams = useSearchParams();
   const redirectPath = getSafeRedirect(searchParams.get("redirect"));
   const [submitting, setSubmitting] = useState(false);
-  const [googleLoading, setGoogleLoading] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
   const [serverError, setServerError] = useState("");
+  const {
+    handleGoogle,
+    googleLoading,
+    googleDisabled,
+  } = useGoogleSignIn({ redirectPath, setError: setServerError });
 
   // ── Email/Password Submit ──────────────────────────────────────────────────
   async function handleSubmit(e) {
@@ -139,43 +127,6 @@ export function LoginForm() {
     }
   }
 
-  // ── Google Sign In ────────────────────────────────────────────────────────
-  async function handleGoogle() {
-    setGoogleLoading(true);
-    setServerError("");
-    let destination = null;
-
-    try {
-      await ensureFirebaseAuthPersistence();
-      const provider = new GoogleAuthProvider();
-      const result = await signInWithPopup(auth, provider);
-      const res = await authedFetch("/api/auth/google-signin", {
-        method: "POST",
-      });
-
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        setServerError(json.message ?? "Google sign-in failed. Please try again.");
-        return;
-      }
-
-      await refreshUserData();
-      destination = json.data?.isNew ? "/home" : redirectPath;
-    } catch (err) {
-      if (err?.code !== "auth/popup-closed-by-user") {
-        console.error("Google sign-in failed:", err);
-        setServerError("Google sign-in failed. Please try again.");
-      }
-    } finally {
-      setGoogleLoading(false);
-
-      if (destination) {
-        router.push(destination);
-        router.refresh();
-      }
-    }
-  }
-
   return (
     <div className="flex flex-col gap-6">
       {/* ── Main Email/Password Login Form ──────────────────────────────────── */}
@@ -183,7 +134,7 @@ export function LoginForm() {
         {serverError && (
           <p
             role="alert"
-            className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600"
+            className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-600 dark:text-red-400"
           >
             {serverError}
           </p>
@@ -195,6 +146,11 @@ export function LoginForm() {
             label="Email address"
             name="email"
             type="email"
+            onChange={() =>
+              setFieldErrors((prev) =>
+                prev.email ? { ...prev, email: undefined } : prev,
+              )
+            }
             icon={<Mail className="h-5 w-5" />}
             placeholder="Enter your email"
             autoComplete="email"
@@ -219,6 +175,11 @@ export function LoginForm() {
             <InputField
               name="password"
               type="password"
+              onChange={() =>
+                setFieldErrors((prev) =>
+                  prev.password ? { ...prev, password: undefined } : prev,
+                )
+              }
               revealable
               icon={<Lock className="h-5 w-5" />}
               placeholder="Enter your password"
@@ -242,7 +203,11 @@ export function LoginForm() {
       {/* ── Google Option BELOW Normal Form ─────────────────────────────────── */}
       <div className="flex flex-col gap-6">
         <OrDivider />
-        <GoogleButton loading={googleLoading} onClick={handleGoogle} />
+        <GoogleButton
+          loading={googleLoading}
+          disabled={googleDisabled}
+          onClick={handleGoogle}
+        />
       </div>
     </div>
   );

@@ -1,9 +1,12 @@
 import { adminRTDB } from "@/lib/firebase-admin";
 import { authenticate } from "@/lib/server/api";
 import { syncPublicProfile } from "@/lib/server/public-profiles";
+import { buildSearchFields } from "@/lib/server/user-search";
 
 export async function POST(request) {
-  const authenticated = await authenticate(request, { allowMissingProfile: true });
+  const authenticated = await authenticate(request, {
+    allowMissingProfile: true,
+  });
   if (authenticated.error) return authenticated.error;
 
   const { decoded } = authenticated;
@@ -45,6 +48,12 @@ export async function POST(request) {
         active: true,
         lastSeen: Date.now(),
         family: {},
+        ...buildSearchFields({
+          name: decoded.name ?? "",
+          username: "",
+          email: decoded.email,
+          phone: "",
+        }),
       };
 
       await userRef.transaction((current) => {
@@ -52,7 +61,11 @@ export async function POST(request) {
         return current ?? userRecord;
       });
     } else {
-      await userRef.update({ lastSeen: Date.now(), active: true });
+      await userRef.update({
+        lastSeen: Date.now(),
+        active: true,
+        ...buildSearchFields(existingSnapshot.val()),
+      });
     }
 
     await syncPublicProfile(uid);
@@ -66,7 +79,8 @@ export async function POST(request) {
       {
         success: false,
         code: "PROFILE_SETUP_FAILED",
-        message: "We couldn't finish setting up your account. Please try again.",
+        message:
+          "We couldn't finish setting up your account. Please try again.",
       },
       { status: 500 },
     );

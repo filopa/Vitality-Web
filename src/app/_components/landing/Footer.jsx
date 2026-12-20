@@ -8,7 +8,7 @@ export default function Footer() {
   const socials = SOCIALS.filter((s) => s.href);
 
   return (
-    <footer id="faq" className="scroll-mt-16 bg-[#0b2a4a] text-white">
+    <footer className="bg-[#0b2a4a] text-white">
       <Container className="flex flex-col gap-6 py-8 md:flex-row md:items-center md:justify-between lg:py-10">
         <div>
           <Link href="#home" className="flex items-center gap-2">

@@ -1,7 +1,7 @@
 "use client";
 
-import Image from "next/image";
 import { useEffect, useId, useRef, useState } from "react";
+import ProfileAvatar from "@/app/_components/profile/ProfileAvatar";
 import { searchUsers } from "@/lib/client/user-search";
 
 const MIN_CHARS = 2;
@@ -9,13 +9,13 @@ const DEBOUNCE_MS = 300;
 
 function Avatar({ user }) {
   return (
-    <span className="relative grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-primary/20 text-sm font-semibold text-primary">
-      {user.photoURL ? (
-        <Image src={user.photoURL} alt="" fill sizes="36px" unoptimized className="object-cover" />
-      ) : (
-        <span aria-hidden="true">{(user.name || user.username || "?")[0].toUpperCase()}</span>
-      )}
-    </span>
+    <ProfileAvatar
+      src={user.photoURL}
+      name={user.name || user.username || "?"}
+      className="size-9 shrink-0 rounded-full"
+      sizes="36px"
+      textClassName="text-sm font-semibold"
+    />
   );
 }
 

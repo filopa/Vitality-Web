@@ -37,7 +37,7 @@ export default function Features() {
           </Heading>
           <p className="mt-4 max-w-md text-sm leading-relaxed text-slate-600 dark:text-slate-300">
             Vitality combines technology and human connection to deliver a simple, secure, and meaningful experience
-            for both doctors and patients.
+            for community members and verified healthcare professionals.
           </p>
           <div className="mt-6">
             <Button href="/signup">Get Started</Button>

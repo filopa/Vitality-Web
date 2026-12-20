@@ -1,8 +1,27 @@
 import { adminAuth, adminRTDB } from "@/lib/firebase-admin";
+import { checkRateLimit, getClientIp } from "@/lib/server/rate-limit";
 import { sendSignupVerificationCode } from "@/lib/server/signup-verification";
 import { isValidEmail } from "@/lib/validations";
 
 export async function POST(request) {
+  const rateLimit = await checkRateLimit({
+    bucket: "signup-request-code",
+    identifier: getClientIp(request),
+    limit: 6,
+    windowMs: 10 * 60 * 1000,
+  });
+  if (!rateLimit.allowed) {
+    return Response.json(
+      {
+        success: false,
+        code: "RATE_LIMITED",
+        message: "Too many verification requests. Please try again shortly.",
+        retryAfterSeconds: rateLimit.retryAfterSeconds,
+      },
+      { status: 429 },
+    );
+  }
+
   let email;
   try {
     const body = await request.json();

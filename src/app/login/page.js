@@ -1,14 +1,14 @@
+import { Shield } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { Suspense } from "react";
 import ThemeToggle from "../theme-toggle";
 import { LoginForm } from "./LoginForm";
-import { Shield } from "lucide-react";
-import { useApp } from "@/lib/AppProvider";
 
 export const metadata = {
   title: "Log in – Vitality",
-  description: "Log in to your Vitality account to connect with healthcare professionals.",
+  description:
+    "Log in to your Vitality account to connect with healthcare professionals.",
 };
 
 export default function LoginPage() {
@@ -43,14 +43,20 @@ export default function LoginPage() {
 
         {/* Card */}
         <section className="rounded-[20px] bg-surface px-6 pb-6 pt-10 text-surface-foreground shadow-[0_8px_12px_rgba(15,23,42,0.08)] md:px-10 md:pb-10 md:pt-12">
-          <Suspense fallback={<div className="py-8 text-center text-sm text-muted">Loading form...</div>}>
+          <Suspense
+            fallback={
+              <div className="py-8 text-center text-sm text-muted">
+                Loading form...
+              </div>
+            }
+          >
             <LoginForm />
           </Suspense>
         </section>
 
         {/* Privacy note */}
         <div className="flex items-center justify-center gap-2 rounded-xl border border-primary/10 bg-accent px-[17px] py-[11px]">
-             <Shield />
+          <Shield />
 
           <p className="text-sm leading-5 text-muted">
             Your connection is encrypted and secure.
@@ -60,13 +66,14 @@ export default function LoginPage() {
         {/* Sign up links */}
         <p className="pt-2 text-center text-base leading-6 text-muted">
           Don&apos;t have an account?{" "}
-          <Link href="/signup" className="font-semibold text-primary hover:underline">
+          <Link
+            href="/signup"
+            className="font-semibold text-primary hover:underline"
+          >
             Sign up
           </Link>
         </p>
-
       </div>
     </main>
   );
 }
-

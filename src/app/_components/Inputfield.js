@@ -1,7 +1,6 @@
 "use client";
 
-import { EyeClosed,Eye } from "lucide-react";
-import Image from "next/image";
+import { Eye, EyeClosed } from "lucide-react";
 import { useId, useState } from "react";
 
 /**
@@ -60,7 +59,7 @@ export function InputField({
           >
             {visible ? (
               /* "Eye open" state is not in the Figma file, so it's a simple inline icon */
-              <Eye/>
+              <Eye />
             ) : (
               <EyeClosed />
             )}

@@ -13,11 +13,11 @@ const PEOPLE = [
   },
   {
     src: "https://f003.backblazeb2.com/file/Video-Dolphin/Gemini_Generated_Image_nebtvznebtvznebt.jpg",
-    alt: "Male patient",
+    alt: "Man using a laptop",
   },
   {
     src: "https://f003.backblazeb2.com/file/Video-Dolphin/Gemini_Generated_Image_7me0f47me0f47me0.jpg",
-    alt: "Female patient",
+    alt: "Woman using a laptop",
   },
 ];
 

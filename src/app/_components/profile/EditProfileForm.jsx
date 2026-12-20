@@ -1,7 +1,9 @@
 "use client";
 
-import { AtSign, Mail, Trash2, User, UserPlus, Users } from "lucide-react";
+import { AtSign, Mail, User } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { useApp } from "@/lib/AppProvider";
 import { authedFetch } from "@/lib/client/api";
 import {
   formatLocalPhone,
@@ -14,7 +16,6 @@ import { InputField } from "../Inputfield";
 import { AvatarUploader } from "./AvatarUploader";
 import { CountryPhoneField } from "./CountryPhoneField";
 import { BirthdayField, GenderField } from "./ProfileFields";
-import { useApp } from "@/lib/AppProvider";
 
 const toEditFormValues = (profile) => ({
   ...toFormValues(profile),
@@ -27,22 +28,31 @@ const withLocalPhone = (values) => ({
   ...getInitialPhoneValues(values.country, values.phone),
 });
 
-export function EditProfileForm({  setIsEditProfileOpen }) {
+export function EditProfileForm({ setIsEditProfileOpen }) {
+  const router = useRouter();
   const { loading, userData, refreshUserData } = useApp();
   const [values, setValues] = useState(toEditFormValues(userData));
   const [initial, setInitial] = useState(null); // last saved values, used to detect changes
-  const [account, setAccount] = useState({ email: "", username: "", photoURL: "" });
+  const [account, setAccount] = useState({
+    email: "",
+    username: "",
+    photoURL: "",
+  });
   const [errors, setErrors] = useState({});
   const [serverError, setServerError] = useState("");
   const [saved, setSaved] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const isDirty = initial && Object.keys(values).some((key) => values[key] !== initial[key]);
+  const isDirty =
+    initial && Object.keys(values).some((key) => values[key] !== initial[key]);
 
   const setValue = (name, value) => {
     setSaved(false);
     setValues((prev) => ({ ...prev, [name]: value }));
   };
-  const onChange = (name) => (e) => setValue(name, e.target.value);
+  const onChange = (name) => (e) => {
+    setValue(name, e.target.value);
+    setErrors((prev) => (prev[name] ? { ...prev, [name]: undefined } : prev));
+  };
 
   const onCountryChange = (country) => {
     const phone = formatLocalPhone(values.phone, country);
@@ -51,7 +61,10 @@ export function EditProfileForm({  setIsEditProfileOpen }) {
     setErrors((prev) => ({
       ...prev,
       country: undefined,
-      phone: phone && !getPhoneE164(phone, country) ? PHONE_VALIDATION_ERROR : undefined,
+      phone:
+        phone && !getPhoneE164(phone, country)
+          ? PHONE_VALIDATION_ERROR
+          : undefined,
     }));
   };
 
@@ -78,7 +91,6 @@ export function EditProfileForm({  setIsEditProfileOpen }) {
           userData.urlAvatar ||
           "",
       });
-
     }
   }, [loading, userData]);
 
@@ -90,6 +102,7 @@ export function EditProfileForm({  setIsEditProfileOpen }) {
 
     const found = validateProfile(submittedValues);
     delete found.username; // username is locked after signup
+    delete found.requestedType; // requestedType is not edited here
 
     setErrors(found);
     setServerError("");
@@ -106,7 +119,9 @@ export function EditProfileForm({  setIsEditProfileOpen }) {
 
       if (!res.ok || !json.success) {
         if (json.errors) setErrors(json.errors);
-        setServerError(json.message ?? "Something went wrong. Please try again.");
+        setServerError(
+          json.message ?? "Something went wrong. Please try again.",
+        );
         return;
       }
 
@@ -117,14 +132,15 @@ export function EditProfileForm({  setIsEditProfileOpen }) {
       setInitial(latest);
       setSaved(true);
       await refreshUserData();
-      setIsEditProfileOpen(false)
+      setIsEditProfileOpen?.(false);
     } catch {
-      setServerError("Network error. Please check your connection and try again.");
+      setServerError(
+        "Network error. Please check your connection and try again.",
+      );
     } finally {
       setSubmitting(false);
     }
   }
-
 
   if (loading) {
     return <p className="py-8 text-center text-sm text-muted">Loading…</p>;
@@ -140,17 +156,17 @@ export function EditProfileForm({  setIsEditProfileOpen }) {
 
       <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-6">
         {serverError && (
-          <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">
+          <p
+            role="alert"
+            className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-600 dark:text-red-400"
+          >
             {serverError}
           </p>
         )}
         {saved && (
-          <p
-            role="status"
-            className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700"
-          >
+          <output className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-700 dark:text-emerald-400">
             Profile updated.
-          </p>
+          </output>
         )}
 
         <div className="flex flex-col gap-4">
@@ -171,7 +187,9 @@ export function EditProfileForm({  setIsEditProfileOpen }) {
             icon={<AtSign className="h-5 w-5" />}
             autoComplete="username"
           />
-          <p className="-mt-2 text-xs text-muted">Your email and username can&apos;t be changed.</p>
+          <p className="-mt-2 text-xs text-muted">
+            Your email and username can&apos;t be changed.
+          </p>
 
           <InputField
             label="Name"
@@ -192,11 +210,18 @@ export function EditProfileForm({  setIsEditProfileOpen }) {
             countryError={errors.country}
             phoneError={errors.phone}
           />
-          
-          {console.log(values)}
-          <GenderField value={values.gender} onChange={(v) => setValue("gender", v)} error={errors.gender} />
 
-          <BirthdayField value={values.birthday} onChange={onChange("birthday")} error={errors.birthday} />
+          <GenderField
+            value={values.gender}
+            onChange={(v) => setValue("gender", v)}
+            error={errors.gender}
+          />
+
+          <BirthdayField
+            value={values.birthday}
+            onChange={onChange("birthday")}
+            error={errors.birthday}
+          />
         </div>
 
         {/* Bio (string up to 150 chars per schema) */}
@@ -208,7 +233,9 @@ export function EditProfileForm({  setIsEditProfileOpen }) {
             >
               Bio
             </label>
-            <span className="text-[11px] text-muted">{values.bio.length}/150</span>
+            <span className="text-[11px] text-muted">
+              {values.bio.length}/150
+            </span>
           </div>
           <textarea
             id="profile-bio"
@@ -225,7 +252,9 @@ export function EditProfileForm({  setIsEditProfileOpen }) {
           <input
             type="checkbox"
             checked={values.showFollowers}
-            onChange={(event) => setValue("showFollowers", event.target.checked)}
+            onChange={(event) =>
+              setValue("showFollowers", event.target.checked)
+            }
             className="mt-0.5 accent-primary"
           />
           <span>
@@ -233,16 +262,19 @@ export function EditProfileForm({  setIsEditProfileOpen }) {
               Show my followers publicly
             </span>
             <span className="mt-1 block text-xs text-muted">
-              Only follower names and public profile photos are shown. Health and account details stay private.
+              Only follower names and public profile photos are shown. Health
+              and account details stay private.
             </span>
           </span>
         </label>
 
- 
         <div className="mt-2 flex justify-end gap-2.5 border-t border-border/60 pt-4">
           <button
             type="button"
-            onClick={() => setIsEditProfileOpen(false)}
+            onClick={() => {
+              if (setIsEditProfileOpen) setIsEditProfileOpen(false);
+              else router.push("/profile");
+            }}
             className="rounded-xl border border-border px-4 py-2 text-xs font-semibold text-foreground hover:bg-accent"
           >
             Cancel
@@ -250,12 +282,11 @@ export function EditProfileForm({  setIsEditProfileOpen }) {
           <button
             type="submit"
             disabled={!isDirty || submitting}
-            className="rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            className="rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {submitting ? "Saving…" : "Save changes"}
           </button>
         </div>
-
       </form>
     </div>
   );

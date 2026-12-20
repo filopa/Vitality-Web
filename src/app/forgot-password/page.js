@@ -16,15 +16,20 @@ export default function ForgotPasswordPage() {
 
   async function handleSubmit(e) {
     e.preventDefault();
-    if (!email) {
+    const cleaned = email.trim().toLowerCase();
+    if (!cleaned) {
       setError("Please enter your email address.");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned)) {
+      setError("Enter a valid email address.");
       return;
     }
 
     setSubmitting(true);
     setError("");
     try {
-      await sendPasswordResetEmail(auth, email.trim().toLowerCase());
+      await sendPasswordResetEmail(auth, cleaned);
       setSent(true);
     } catch {
       // For security, still show generic friendly error or confirm
@@ -66,7 +71,7 @@ export default function ForgotPasswordPage() {
           ) : (
             <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-5">
               {error && (
-                <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-600">
+                <p role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-600 dark:text-red-400">
                   {error}
                 </p>
               )}
@@ -76,7 +81,10 @@ export default function ForgotPasswordPage() {
                 name="email"
                 type="email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (error) setError("");
+                }}
                 icon={<Mail className="h-5 w-5" />}
                 placeholder="Enter your email"
                 autoComplete="email"

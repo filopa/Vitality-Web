@@ -2,9 +2,13 @@ import "server-only";
 
 import { adminRTDB } from "@/lib/firebase-admin";
 
-export function toPublicProfileRecord(uid, user, followersCount, followingCount) {
-  const isVerifiedDoctor =
-    user.type === "doctor" && user.verified === true;
+export function toPublicProfileRecord(
+  uid,
+  user,
+  followersCount,
+  followingCount,
+) {
+  const isVerifiedDoctor = user.type === "doctor" && user.verified === true;
 
   return {
     uid,
@@ -17,12 +21,18 @@ export function toPublicProfileRecord(uid, user, followersCount, followingCount)
         user.urlAvatar ||
         "",
     ),
+    avatarThumbURL: String(
+      user.urlAvatar ||
+        user.photoURL ||
+        user.avatarURL ||
+        user.urlProfile ||
+        "",
+    ),
     bio: String(user.bio ?? ""),
+    country: String(user.country ?? ""),
+    specialty: isVerifiedDoctor ? String(user.specialty ?? "") : "",
     type: user.type === "doctor" ? "doctor" : "user",
     verified: isVerifiedDoctor,
-    ...(isVerifiedDoctor && user.specialty
-      ? { specialty: String(user.specialty) }
-      : {}),
     followersCount,
     followingCount,
     showFollowers: user.showFollowers === true,
@@ -77,15 +87,21 @@ export async function syncPublicProfile(uid) {
   return publicProfile;
 }
 
+const SAFE_KEY = /^[A-Za-z0-9_-]{1,128}$/;
+
 export async function getPublicProfileByIdOrUsername(identifier) {
   if (typeof identifier !== "string" || !identifier.trim()) return null;
   const cleanIdentifier = identifier.trim();
 
-  let profileSnapshot = await adminRTDB
-    .ref(`publicProfiles/${cleanIdentifier}`)
-    .get();
+  let profileSnapshot = null;
+  if (SAFE_KEY.test(cleanIdentifier)) {
+    const snap = await adminRTDB
+      .ref(`publicProfiles/${cleanIdentifier}`)
+      .get();
+    if (snap.exists()) profileSnapshot = snap;
+  }
 
-  if (!profileSnapshot.exists()) {
+  if (!profileSnapshot) {
     const usernameSnapshot = await adminRTDB
       .ref("publicProfiles")
       .orderByChild("username")
@@ -95,17 +111,9 @@ export async function getPublicProfileByIdOrUsername(identifier) {
 
     if (!usernameSnapshot.exists()) return null;
     const profileUid = Object.keys(usernameSnapshot.val())[0];
-    profileSnapshot = await adminRTDB
-      .ref(`publicProfiles/${profileUid}`)
-      .get();
+    profileSnapshot = await adminRTDB.ref(`publicProfiles/${profileUid}`).get();
   }
 
-  if (!profileSnapshot.exists()) return null;
-  const profileUid = profileSnapshot.key;
-  await syncPublicProfile(profileUid);
-  profileSnapshot = await adminRTDB
-    .ref(`publicProfiles/${profileUid}`)
-    .get();
   if (!profileSnapshot.exists()) return null;
   const profile = profileSnapshot.val();
 
@@ -117,4 +125,20 @@ export async function getPublicProfileByIdOrUsername(identifier) {
   }
 
   return profile;
+}
+
+export async function getVerifiedDoctors() {
+  const snapshot = await adminRTDB
+    .ref("publicProfiles")
+    .orderByChild("verified")
+    .equalTo(true)
+    .get();
+  if (!snapshot.exists()) return [];
+
+  return Object.values(snapshot.val())
+    .filter(
+      (profile) =>
+        profile && profile.type === "doctor" && profile.verified === true,
+    )
+    .sort((a, b) => String(a.name ?? "").localeCompare(String(b.name ?? "")));
 }

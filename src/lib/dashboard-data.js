@@ -1,28 +1,25 @@
-/* SAMPLE DATA from the Figma design. Replace with real data from your API. */
-
 import {
-  ClipboardPlus,
-  Home,
-  Stethoscope,
-  User,
-  MessageCircleText,
+  Ambulance,
+  ArrowRight,
   Bell,
+  Brain,
+  ChevronRight,
+  ClipboardPlus,
+  Droplet,
+  FileText,
+  HeartHandshake,
+  HeartPulse,
+  Home,
+  LayoutGrid,
+  MessageCircleText,
+  Pill,
+  ScanFace,
   Search,
   Star,
-  Ambulance,
-  ChevronRight,
-  HeartHandshake,
-  ArrowRight,
-  Droplet,
-  Pill,
-  LayoutGrid,
-  HeartPulse,
-  TestTube,FileText,
-  Brain,
-  ScanFace,
+  Stethoscope,
+  TestTube,
+  User,
 } from "lucide-react";
-
-const icon = (name, w, h) => ({ src: `/images/dashboard/${name}.svg`, w, h });
 
 export const ICONS = {
   bell: Bell,
@@ -40,22 +37,22 @@ export const SPECIALTIES = [
   {
     slug: "general",
     label: "General",
-    Icon:LayoutGrid,
+    Icon: LayoutGrid,
   },
   {
     slug: "cardiology",
     label: "Cardiology",
     Icon: HeartPulse,
   },
-  { slug: "skin", label: "Skin", Icon: ScanFace  },
-  { slug: "brain", label: "Brain", Icon:Brain  },
+  { slug: "dermatology", label: "Dermatology", Icon: ScanFace },
+  { slug: "neurology", label: "Neurology", Icon: Brain },
 ];
 
 export const SHORTCUTS = [
   {
     label: "Prescriptions",
     href: "/prescriptions",
-    Icon: FileText ,
+    Icon: FileText,
     tint: "bg-primary/10 text-primary",
   },
   {
@@ -63,55 +60,6 @@ export const SHORTCUTS = [
     href: "/labs",
     Icon: TestTube,
     tint: "bg-fuchsia-700/10 text-fuchsia-700",
-  },
-];
-
-export const DOCTORS = [
-  {
-    id: "sarah-jenkins",
-    name: "Dr. Sarah Jenkins",
-    specialty: "Cardiologist",
-    rating: 4.9,
-    reviews: 120,
-    price: 120,
-    photo: "/images/dashboard/doctor-sarah.png",
-  },
-  {
-    id: "mark-thompson",
-    name: "Dr. Mark Thompson",
-    specialty: "Pediatrician",
-    rating: 4.8,
-    reviews: 85,
-    price: 95,
-    photo: "/images/dashboard/doctor-mark.png",
-  },
-];
-
-export const INSIGHTS = [
-  {
-    id: "hydration",
-    Icon: ICONS.hydration,
-    accent: "primary",
-    title: "Hydration Reminder",
-    text: "Time for your 4th glass of water",
-  },
-  {
-    id: "medication",
-    Icon: ICONS.medication,
-    accent: "success",
-    title: "Medication Reminder",
-    text: "Vitamin C - 1 Tablet",
-    time: "08:00 PM",
-  },
-];
-
-export const CONSULTATIONS = [
-  {
-    id: "c1",
-    doctor: "Dr. Sarah Jenkins",
-    specialty: "Cardiology",
-    status: "COMPLETED",
-    date: "Oct 24, 2023 • 10:30 AM",
   },
 ];
 

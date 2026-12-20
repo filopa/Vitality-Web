@@ -9,15 +9,57 @@ export function isValidEmail(email) {
 /**
  * Password strength:
  *  – 8+ characters
+ *  – at least one letter
  *  – at least one digit
- *  – at least one special (non-alphanumeric) character
  */
 export function isStrongPassword(password) {
   return (
+    typeof password === "string" &&
     password.length >= 8 &&
-    /[0-9]/.test(password) &&
-    /[^A-Za-z0-9]/.test(password)
+    /[A-Za-z]/.test(password) &&
+    /[0-9]/.test(password)
   );
+}
+
+export const PASSWORD_ERROR_MESSAGE =
+  "Password must be at least 8 characters and include a letter and a number.";
+
+/**
+ * Validates a YYYY-MM-DD birthday string and enforces minimum age (default 18).
+ * Returns an error message string, or null if valid.
+ */
+export function validateBirthday(birthday, { minAge = 18 } = {}) {
+  const value = typeof birthday === "string" ? birthday.trim() : "";
+  if (!value) return "Please select your birthday.";
+
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return "Enter a valid birthday.";
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(year, month - 1, day);
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  ) {
+    return "Enter a valid calendar date.";
+  }
+
+  const today = new Date();
+  const minYear = today.getFullYear() - 120;
+  if (year < minYear) return "Enter a valid birth year.";
+
+  let age = today.getFullYear() - year;
+  const monthDiff = today.getMonth() - (month - 1);
+  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < day)) {
+    age--;
+  }
+  if (age < 0) return "Birthday cannot be in the future.";
+  if (age < minAge) return `You must be at least ${minAge} years old.`;
+
+  return null;
 }
 
 /** Name: 2–50 non-empty characters */

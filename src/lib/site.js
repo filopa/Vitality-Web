@@ -6,7 +6,7 @@ export const SITE = {
   // Set NEXT_PUBLIC_SITE_URL in .env.production, e.g. https://vitality.com
   url: (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/$/, ""),
   description:
-    "Vitality is a healthcare community that connects doctors and patients with verified profiles, secure messaging, and trusted health information.",
+    "Vitality is a healthcare community where members connect with verified healthcare professionals, share knowledge, and communicate securely.",
   logo: "https://f003.backblazeb2.com/file/Video-Dolphin/android-icon-foreground.png",
   // Better: a dedicated 1200x630 image in /public (e.g. "/og.png")
   ogImage: IMG.hero,

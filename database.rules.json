@@ -6,7 +6,12 @@
       ".indexOn": [
         "username",
         "email",
-        "name"
+        "phone",
+        "name",
+        "searchName",
+        "searchUsername",
+        "searchEmail",
+        "searchPhone"
       ],
       "$uid": {
         ".read": "auth != null && auth.uid === $uid"
@@ -14,7 +19,31 @@
     },
     "publicProfiles": {
       ".read": true,
-      ".indexOn": ["username"]
+      ".indexOn": ["username", "verified"]
+    },
+    "calls": {
+      ".indexOn": ["callerUid", "calleeUid"],
+      "$callId": {
+        ".read": "auth != null && data.child('participants').child(auth.uid).val() === true"
+      }
+    },
+    "userCalls": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid"
+      }
+    },
+    "callPushSubscriptions": {
+      ".read": false,
+      ".write": false,
+      ".indexOn": ["uid"]
+    },
+    "doctorApplications": {
+      ".read": false,
+      ".write": false
+    },
+    "doctorApplicationLocks": {
+      ".read": false,
+      ".write": false
     },
     "followers": {
       "$uid": {
@@ -26,9 +55,46 @@
         ".read": "auth != null && auth.uid === $uid"
       }
     },
+    "family": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid"
+      }
+    },
     "publicFollowers": {
       "$uid": {
         ".read": "root.child('users').child($uid).child('showFollowers').val() === true"
+      }
+    },
+    "posts": {
+      "$uid": {
+        ".indexOn": ["createdAt"],
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": false
+      }
+    },
+    "feedPosts": {
+      ".indexOn": ["createdAt"]
+    },
+    "postComments": {
+      "$uid": {
+        "$postId": {
+          ".indexOn": ["createdAt"]
+        }
+      }
+    },
+    "postCommentReplies": {
+      "$uid": {
+        "$postId": {
+          "$parentId": {
+            ".indexOn": ["createdAt"]
+          }
+        }
+      }
+    },
+    "medicalRecords": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": false
       }
     }
   }

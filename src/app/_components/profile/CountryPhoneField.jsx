@@ -47,25 +47,6 @@ export function CountryPhoneField({
 
     return "incomplete";
   }, [phone, country]);
-  function handlePhoneChange(event) {
-    const input = event.target.value;
-
-    if (/^\s*(\+|00)/.test(input)) {
-      const international = input.trim().replace(/^00/, "+");
-      const parsed = parsePhoneNumberFromString(international);
-      const matchingCountry = resolveCountryCode(parsed?.country);
-
-      if (parsed?.isValid() && matchingCountry) {
-        onCountryChange(matchingCountry);
-        onPhoneChange(
-          formatLocalPhone(parsed.formatNational(), matchingCountry),
-        );
-        return;
-      }
-    }
-
-    onPhoneChange(formatLocalPhone(input, country));
-  }
   function selectCountry(nextCountry) {
     onCountryChange(nextCountry.code);
     onPhoneChange(formatLocalPhone(phone, nextCountry.code));
@@ -145,7 +126,7 @@ export function CountryPhoneField({
             }}
             placeholder="Search country"
             className={`h-[58px] w-full min-w-0 rounded-xl border bg-surface pe-3 text-sm text-surface-foreground outline-none transition placeholder:text-muted/60 focus:border-primary focus:ring-4 focus:ring-primary/20 ${
-              selectedCountry ? "ps-11" : "ps-3"
+              selectedCountry && !isOpen ? "ps-11" : "ps-3"
             } ${countryError ? "border-red-500" : "border-border"}`}
           />
           {isOpen && (
@@ -222,16 +203,7 @@ export function CountryPhoneField({
             className="h-full min-w-0 flex-1 rounded-e-xl bg-transparent px-2 text-sm text-surface-foreground outline-none placeholder:text-muted/60 sm:px-3"
           />
         </div>
-        {phone && phoneStatus === "invalid" && (
-          <p role="alert" className="text-sm text-red-500">
-            Invalid phone number for the selected country.
-          </p>
-        )}
-
-        {phone && phoneStatus === "incomplete" && phoneTouched && (
-          <p className="text-sm text-amber-600">Phone number is incomplete.</p>
-        )}
-        {phoneError && (
+        {phoneError ? (
           <p
             id={`${phoneId}-error`}
             role="alert"
@@ -239,7 +211,13 @@ export function CountryPhoneField({
           >
             {phoneError}
           </p>
-        )}
+        ) : phone && country && phoneStatus === "invalid" ? (
+          <p role="alert" className="text-sm text-red-500">
+            Invalid phone number for the selected country.
+          </p>
+        ) : phone && country && phoneStatus === "incomplete" && phoneTouched ? (
+          <p className="text-sm text-amber-600">Phone number is incomplete.</p>
+        ) : null}
       </div>
     </div>
   );

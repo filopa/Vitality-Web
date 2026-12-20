@@ -1,25 +1,17 @@
 "use client";
 
+import { onAuthStateChanged, signOut } from "firebase/auth";
+import { onValue, ref } from "firebase/database";
 import {
-  Activity,
   AlertCircle,
-  Award,
-  Bell,
-  Building2,
   Calendar,
   Camera,
   Check,
   CheckCircle2,
   ChevronDown,
-  ChevronRight,
-  Clock,
   Copy,
   Droplet,
   ExternalLink,
-  FileCheck,
-  FileText,
-  GraduationCap,
-  Heart,
   Link2,
   Lock,
   LogOut,
@@ -27,12 +19,9 @@ import {
   MapPin,
   Pencil,
   Phone,
-  Plus,
   Ruler,
   Scale,
   Share2,
-  ShieldCheck,
-  Upload,
   User,
   UserPlus,
   Users,
@@ -40,20 +29,24 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
-import { onAuthStateChanged, signOut } from "firebase/auth";
+import { useCallback, useEffect, useRef, useState } from "react";
 import BottomNav from "@/app/_components/dashboard/BottomNav";
-
+import Post from "@/app/_components/posts/Post";
+import ProfileAvatar from "@/app/_components/profile/ProfileAvatar";
 import { useApp } from "@/lib/AppProvider";
 import { authedFetch } from "@/lib/client/api";
-import { auth, ensureFirebaseAuthPersistence, rtdb } from "@/lib/firebase";
-import { EditProfileForm } from "../_components/profile/EditProfileForm";
-import DashboardHeader from "../_components/dashboard/DashboardHeader";
+import { removeCurrentCallPushSubscription } from "@/lib/client/call-push";
 import { uploadToStorage } from "@/lib/client/upload";
-import { onValue, push, ref, update } from "firebase/database";
+import { getUsersByIds } from "@/lib/client/users";
+import { auth, ensureFirebaseAuthPersistence, rtdb } from "@/lib/firebase";
+import DashboardHeader from "../_components/dashboard/DashboardHeader";
+import { EditProfileForm } from "../_components/profile/EditProfileForm";
 import { EditVitals } from "../_components/profile/EditVitals";
 import { UserSearchBox } from "../_components/users/UserSearchBox";
-import { getUsersByIds } from "@/lib/client/users";
+import ConfirmDialog from "../_components/ui/ConfirmDialog";
+import DoctorAchievements from "./DoctorAchievements";
+import DoctorApplication from "./DoctorApplication";
+
 const GLASS_CARD =
   "rounded-2xl border border-border/70 bg-surface/90 text-surface-foreground shadow-[0_4px_16px_rgba(15,23,42,0.04)] backdrop-blur-sm transition-all hover:border-border hover:shadow-[0_6px_24px_rgba(15,23,42,0.07)]";
 
@@ -78,109 +71,13 @@ function formatMemberDate(timestamp) {
   if (Number.isNaN(d.getTime())) return null;
   return d.toLocaleDateString("en-US", { month: "long", year: "numeric" });
 }
-// ─── File drop zone for doctor document uploads ──────────────────────────────
-function FileDropZone({
-  label,
-  required = false,
-  accept = ".pdf,.jpg,.jpeg,.png",
-  hint = "PDF, JPG, or PNG — max 10 MB",
-  currentFileName = "",
-  file = null,
-  onFileChange,
-  error = "",
-}) {
-  const inputRef = useRef(null);
-  const [dragging, setDragging] = useState(false);
 
-  const displayFileName = file ? file.name : currentFileName;
-
-  return (
-    <div className="flex flex-col gap-2">
-      <span className="text-xs font-semibold uppercase leading-4 tracking-[0.05em] text-muted">
-        {label}
-        {required && <span className="ml-1 text-red-500">*</span>}
-      </span>
-
-      {/* biome-ignore lint/a11y/useSemanticElements: file drop zone container with nested clear button */}
-      <div
-        role="button"
-        tabIndex={0}
-        onClick={() => inputRef.current?.click()}
-        onKeyDown={(e) => e.key === "Enter" && inputRef.current?.click()}
-        onDragOver={(e) => {
-          e.preventDefault();
-          setDragging(true);
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setDragging(false);
-          const dropped = e.dataTransfer.files?.[0];
-          if (dropped) onFileChange(dropped);
-        }}
-        className={`relative flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-5 text-center transition ${dragging
-          ? "border-primary bg-primary/5"
-          : error
-            ? "border-red-400 bg-red-50 dark:bg-red-950/20"
-            : displayFileName
-              ? "border-primary/50 bg-primary/5"
-              : "border-border bg-surface hover:border-primary/50"
-          }`}
-      >
-        {displayFileName ? (
-          <>
-            <FileText className="h-6 w-6 text-primary" />
-            <span className="max-w-[220px] truncate text-xs font-medium text-surface-foreground font-mono">
-              {displayFileName}
-            </span>
-            <span className="text-[10px] font-semibold text-primary">
-              Click or drop to replace document
-            </span>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onFileChange(null);
-                if (inputRef.current) inputRef.current.value = "";
-              }}
-              className="absolute right-2 top-2 rounded-full p-1 text-muted hover:text-red-500"
-              aria-label="Remove file"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </>
-        ) : (
-          <>
-            <Upload className="h-6 w-6 text-muted" />
-            <span className="text-xs text-muted">
-              <span className="font-semibold text-primary">
-                Click to upload
-              </span>{" "}
-              or drag & drop
-            </span>
-            {hint && <span className="text-[11px] text-muted">{hint}</span>}
-          </>
-        )}
-      </div>
-
-      <input
-        ref={inputRef}
-        type="file"
-        accept={accept}
-        className="sr-only"
-        onChange={(e) => {
-          const picked = e.target.files?.[0];
-          if (picked) onFileChange(picked);
-        }}
-      />
-
-      {error && (
-        <p role="alert" className="text-xs text-red-500">
-          {error}
-        </p>
-      )}
-    </div>
-  );
+function formatVitalUpdate(timestamp) {
+  if (!timestamp) return null;
+  const date = new Date(timestamp);
+  return Number.isNaN(date.getTime())
+    ? String(timestamp)
+    : date.toLocaleString();
 }
 
 const RELATIONSHIP_LABELS = {
@@ -234,19 +131,7 @@ export default function ProfileView() {
     birthday: userData?.birthday || "",
     bio: userData?.bio || "",
     type: userData?.type || "user",
-    specialty: userData?.specialty || "",
-    licenseNumber: userData?.licenseNumber || "",
-    licenseIssuer: userData?.licenseIssuer || "",
-    licenseYear: userData?.licenseYear || "",
-    licenseDoc: userData?.licenseDoc || "",
-    licenseStatus: userData?.licenseStatus || "padding",
-    degreeTitle: userData?.degreeTitle || "",
-    degreeIssuer: userData?.degreeIssuer || "",
-    degreeYear: userData?.degreeYear || "",
-    degreeDoc: userData?.degreeDoc || "",
-    degreeStatus: userData?.degreeStatus || "padding",
     verified: userData?.verified || false,
-    certificates: userData?.certificates || [],
     family: userData?.family || {},
     avatarURL:
       userData?.urlProfile ||
@@ -261,20 +146,9 @@ export default function ProfileView() {
       "",
   });
 
-
-
-  const [hasDoctorCredentials, setHasDoctorCredentials] = useState(
-    Boolean(
-      userData?.licenseNumber &&
-      (userData?.licenseIssuer ||
-        userData?.specialty ||
-        userData?.licenseDoc),
-    ),
-  );
-
   const [vitals, setVitals] = useState({
-    height: userData?.vitals?.height || null,
-    weight: userData?.vitals?.weight || null,
+    height: userData?.vitals?.height ?? null,
+    weight: userData?.vitals?.weight ?? null,
     bloodType: userData?.vitals?.bloodType || "",
     bloodRh: userData?.vitals?.bloodRh || "POS",
     lastSynced: userData?.vitals?.lastSynced || null,
@@ -288,43 +162,25 @@ export default function ProfileView() {
     notes: userData?.emergencyContact?.notes || "",
   });
 
-  // Integrations state
-  const [integrations] = useState([
-    {
-      id: "apple-health",
-      name: "Apple Health",
-      provider: "Apple HealthKit iOS",
-      synced: true,
-      lastSync: "2 mins ago",
-      metrics: "Heart rate, daily steps (8,420), sleep (7h 24m)",
-      color: "bg-rose-500/10 text-rose-500 border-rose-500/20",
-      icon: Heart,
-    },
-    {
-      id: "fitbit-pro",
-      name: "Fitbit Pro",
-      provider: "Fitbit Sense 2",
-      synced: true,
-      lastSync: "8 mins ago",
-      metrics: "Resting HR (62 bpm), SpO2 (98%), active zones",
-      color:
-        "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border-cyan-500/20",
-      icon: Activity,
-    },
-  ]);
-
   // Modal & Async states
   const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
   const [isEditVitalsOpen, setIsEditVitalsOpen] = useState(false);
   const [isEditEmergencyOpen, setIsEditEmergencyOpen] = useState(false);
-  const [isEditCredentialsOpen, setIsEditCredentialsOpen] = useState(false);
   const [percent, setPercent] = useState(false);
   const [isSignOutModalOpen, setIsSignOutModalOpen] = useState(false);
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
   const [isAddFamilyOpen, setIsAddFamilyOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [posts, setPosts] = useState([]);
+  const [archivedPosts, setArchivedPosts] = useState([]);
+  const [postsLoading, setPostsLoading] = useState(false);
+  const [archivedPostsLoading, setArchivedPostsLoading] = useState(false);
+  const [showArchivedPosts, setShowArchivedPosts] = useState(false);
+  const [postingPost, setPostingPost] = useState(false);
+  const [postText, setPostText] = useState("");
+  const [postMedia, setPostMedia] = useState(null);
+  const [postMediaProgress, setPostMediaProgress] = useState(0);
   const [savingEmergency, setSavingEmergency] = useState(false);
-  const [savingCredentials, setSavingCredentials] = useState(false);
   const [addingFamily, setAddingFamily] = useState(false);
   const [removingFamilyId, setRemovingFamilyId] = useState(null);
   const [familyArr, setFamilyArr] = useState([]);
@@ -334,39 +190,63 @@ export default function ProfileView() {
   const [followingDialog, setFollowingDialog] = useState(false);
   const [followers, setFollowers] = useState({});
   const [following, setFollowing] = useState({});
-  const [toastMessage, setToastMessage] = useState("");
+  const [toast, setToast] = useState(null);
+  const [confirmDeletePostId, setConfirmDeletePostId] = useState(null);
+  const [deletingPost, setDeletingPost] = useState(false);
   const [formError, setFormError] = useState("");
   const followerCount = Object.keys(followers).length;
   const followingCount = Object.keys(following).length;
   const [tempEmergency, setTempEmergency] = useState(emergencyContact);
-  const [tempCredentials, setTempCredentials] = useState({
-    specialty: profile.specialty || "",
-    licenseNumber: profile.licenseNumber || "",
-    licenseIssuer: profile.licenseIssuer || "",
-    licenseYear: profile.licenseYear || "",
-    licenseDoc: profile.licenseDoc || "",
-    degreeTitle: profile.degreeTitle || "",
-    degreeIssuer: profile.degreeIssuer || "",
-    degreeYear: profile.degreeYear || "",
-    degreeDoc: profile.degreeDoc || "",
-  });
   const [followersData, setFollowersData] = useState([]);
   const [followersLoading, setFollowersLoading] = useState(false);
-  const [tempLicenseFile, setTempLicenseFile] = useState(null);
-  const [tempDegreeFile, setTempDegreeFile] = useState(null);
   const [selected, setSelected] = useState([]);
 
-  const showToast = (msg) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(""), 3500);
-  };
+  const showToast = useCallback((msg, variant = "success") => {
+    setToast({ message: msg, variant });
+    setTimeout(() => setToast(null), 3500);
+  }, []);
+
+  useEffect(() => {
+    const anyModalOpen =
+      isEditVitalsOpen ||
+      isEditEmergencyOpen ||
+      isEditProfileOpen ||
+      isShareModalOpen ||
+      isAddFamilyOpen ||
+      isSignOutModalOpen ||
+      followersDialog ||
+      followingDialog;
+    if (!anyModalOpen) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key !== "Escape") return;
+      setIsEditVitalsOpen(false);
+      setIsEditEmergencyOpen(false);
+      setIsEditProfileOpen(false);
+      setIsShareModalOpen(false);
+      setIsAddFamilyOpen(false);
+      setIsSignOutModalOpen(false);
+      setFollowersDialog(false);
+      setFollowingDialog(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    followersDialog,
+    followingDialog,
+    isAddFamilyOpen,
+    isEditEmergencyOpen,
+    isEditProfileOpen,
+    isEditVitalsOpen,
+    isShareModalOpen,
+    isSignOutModalOpen,
+  ]);
   useEffect(() => {
     let active = true;
-    let unsubscribeAuth = () => { };
-    let unsubscribeUser = () => { };
-    let unsubscribeFollowers = () => { };
-    let unsubscribeFollowing = () => { };
-    let unsubscribeFamily = () => { };
+    let unsubscribeAuth = () => {};
+    let unsubscribeUser = () => {};
+    let unsubscribeFollowers = () => {};
+    let unsubscribeFollowing = () => {};
+    let unsubscribeFamily = () => {};
     ensureFirebaseAuthPersistence()
       .then(() => {
         if (!active) return;
@@ -377,14 +257,16 @@ export default function ProfileView() {
             unsubscribeUser();
             unsubscribeFollowers();
             unsubscribeFollowing();
-            unsubscribeUser = () => { };
-            unsubscribeFollowers = () => { };
-            unsubscribeFollowing = () => { };
-            unsubscribeFamily = () => { };
+            unsubscribeFamily();
+            unsubscribeUser = () => {};
+            unsubscribeFollowers = () => {};
+            unsubscribeFollowing = () => {};
+            unsubscribeFamily = () => {};
 
             setFollowers({});
             setFollowing({});
             setFamilyArr({});
+            if (!firebaseUser) return;
 
             unsubscribeFollowers = onValue(
               ref(rtdb, `followers/${firebaseUser.uid}`),
@@ -409,7 +291,7 @@ export default function ProfileView() {
                 console.error("Firebase following subscription failed:", error);
               },
             );
-            
+
             unsubscribeFamily = onValue(
               ref(rtdb, `family/${firebaseUser.uid}`),
               (snapshot) => {
@@ -421,17 +303,17 @@ export default function ProfileView() {
                 console.error("Firebase family subscription failed:", error);
               },
             );
-
           },
           (error) => {
             console.error("Firebase Auth state subscription failed:", error);
-            if (active) ;
           },
         );
       })
       .catch((error) => {
-        console.error("Firebase Auth persistence initialization failed:", error);
-        if (active) ;
+        console.error(
+          "Firebase Auth persistence initialization failed:",
+          error,
+        );
       });
 
     return () => {
@@ -440,31 +322,20 @@ export default function ProfileView() {
       unsubscribeUser();
       unsubscribeFollowers();
       unsubscribeFollowing();
+      unsubscribeFamily();
     };
   }, []);
 
   useEffect(() => {
     if (!userData) return;
-    const vitals = onValue(ref(rtdb, `records/${userData.uid}/vitals`), (snapshot) => {
-      const data = snapshot.val();
-      if (data) {
-        setVitals({
-          height: data.height || "",
-          weight: data.weight || "",
-          bloodType: data.bloodType || "O",
-          bloodRh: data.bloodRh || "POS",
-        });
-      }
+    setVitals({
+      height: userData.vitals?.height ?? "",
+      weight: userData.vitals?.weight ?? "",
+      bloodType: userData.vitals?.bloodType || "",
+      bloodRh: userData.vitals?.bloodRh || "POS",
+      lastSynced: userData.vitals?.lastSynced || null,
     });
 
-    setHasDoctorCredentials(
-      Boolean(
-        userData.licenseNumber &&
-        (userData.licenseIssuer ||
-          userData.specialty ||
-          userData.licenseDoc),
-      ),
-    );
     setProfile({
       uid: userData.uid || "",
       name: userData.name || "User",
@@ -476,21 +347,7 @@ export default function ProfileView() {
       birthday: userData.birthday || "",
       bio: userData.bio || "",
       type: userData.type || "user",
-      specialty: userData.specialty || "",
-      licenseNumber: userData.licenseNumber || "",
-      licenseIssuer: userData.licenseIssuer || "",
-      licenseYear: userData.licenseYear || "",
-      licenseDoc: userData.licenseDoc || "",
-      licenseStatus: userData.licenseStatus || "padding",
-      degreeTitle: userData.degreeTitle || "",
-      degreeIssuer: userData.degreeIssuer || "",
-      degreeYear: userData.degreeYear || "",
-      degreeDoc: userData.degreeDoc || "",
-      degreeStatus: userData.degreeStatus || "padding",
       verified: userData.verified || false,
-      certificates: Array.isArray(userData.certificates)
-        ? userData.certificates
-        : [],
       avatarURL:
         userData.urlProfile ||
         userData.photoURL ||
@@ -511,7 +368,6 @@ export default function ProfileView() {
         notes: "",
       },
     );
-    return () => vitals();
   }, [userData, user]);
 
   useEffect(() => {
@@ -522,11 +378,7 @@ export default function ProfileView() {
         try {
           const people = await getUsersByIds(Object.keys(followers || {}));
 
-          console.log("people", people);
-
-          setFollowersData(
-            Array.from(people.values())
-          );
+          setFollowersData(Array.from(people.values()));
         } catch (error) {
           console.error("Failed to load followers:", error);
           setFollowersData([]);
@@ -543,11 +395,7 @@ export default function ProfileView() {
         try {
           const people = await getUsersByIds(Object.keys(following || {}));
 
-          console.log("people", people);
-
-          setFollowersData(
-            Array.from(people.values())
-          );
+          setFollowersData(Array.from(people.values()));
         } catch (error) {
           console.error("Failed to load following:", error);
           setFollowersData([]);
@@ -556,22 +404,23 @@ export default function ProfileView() {
         }
       };
 
-
       loadFollowing();
     }
-
   }, [followersDialog, followingDialog, followers, following]);
   const isDoctor = profile.type === "doctor";
 
-  // BMI calculation (uses real values if saved, else example 172cm / 64.5kg)
-  const displayHeight = vitals ? vitals.height : 172;
-  const displayWeight = vitals ? vitals.weight : 64.5;
-  const bmi = (
-    displayWeight /
-    ((displayHeight / 100) * (displayHeight / 100))
-  ).toFixed(1);
+  const displayHeight = Number(vitals?.height);
+  const displayWeight = Number(vitals?.weight);
+  const hasHeight = Number.isFinite(displayHeight) && displayHeight > 0;
+  const hasWeight = Number.isFinite(displayWeight) && displayWeight > 0;
+  const hasBloodType = Boolean(vitals?.bloodType);
+  const bmi =
+    hasHeight && hasWeight
+      ? (displayWeight / (displayHeight / 100) ** 2).toFixed(1)
+      : null;
 
   const getBmiStatus = (bmiValue) => {
+    if (!bmiValue) return null;
     const val = Number.parseFloat(bmiValue);
     if (val < 18.5) return { label: "Underweight", color: "text-amber-500" };
     if (val < 25) return { label: "Healthy BMI", color: "text-emerald-500" };
@@ -583,7 +432,8 @@ export default function ProfileView() {
   const heightInInches = displayHeight / 2.54;
   const feet = Math.floor(heightInInches / 12);
   const inches = Math.round(heightInInches % 12);
-  const weightLbs = (displayWeight * 2.20462).toFixed(1);
+  const weightLbs = hasWeight ? (displayWeight * 2.20462).toFixed(1) : null;
+  const lastVitalsUpdate = formatVitalUpdate(vitals.lastSynced);
   const userAge = calculateAge(profile.birthday);
   const postCount = Number(userData?.postsCount);
   const profileStats = [
@@ -593,6 +443,179 @@ export default function ProfileView() {
   ];
 
   // ── Handlers ─────────────────────────────────────────────────────────────
+
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    setPostsLoading(true);
+    authedFetch("/api/auth/posts")
+      .then((res) => res.json())
+      .then((json) => {
+        if (active && json.success) setPosts(json.data.posts);
+      })
+      .catch((err) => {
+        console.error("Failed to load posts:", err);
+        if (active) setPosts([]);
+      })
+      .finally(() => {
+        if (active) setPostsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  useEffect(() => {
+    if (!user || !showArchivedPosts) return;
+    let active = true;
+    setArchivedPostsLoading(true);
+    authedFetch("/api/auth/posts?archived=true")
+      .then(async (res) => {
+        const json = await res.json();
+        if (!res.ok || !json.success)
+          throw new Error(json.message || "Could not load archived posts.");
+        if (active) setArchivedPosts(json.data.posts);
+      })
+      .catch((err) => {
+        console.error("Failed to load archived posts:", err);
+        if (active) showToast(err.message || "Could not load archived posts.");
+      })
+      .finally(() => {
+        if (active) setArchivedPostsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [showArchivedPosts, showToast, user]);
+
+  const handleCreatePost = async (e) => {
+    e.preventDefault();
+    if (!postText.trim() && !postMedia) return;
+    setPostingPost(true);
+    try {
+      let media = null;
+      if (postMedia) {
+        const isVideo = postMedia.type.startsWith("video/");
+        media = await uploadToStorage({
+          kind: isVideo ? "post-video" : "post-image",
+          file: postMedia,
+          onProgress: setPostMediaProgress,
+        });
+      }
+      const res = await authedFetch("/api/auth/posts", {
+        method: "POST",
+        body: JSON.stringify({ text: postText, media }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success)
+        throw new Error(json.message || "Could not publish the post.");
+      setPosts((current) => [
+        {
+          ...json.data.post,
+          uid: user.uid,
+          interactionUid: user.uid,
+          interactionPostId: json.data.post.id,
+          engagement: {
+            likeCount: 0,
+            commentCount: 0,
+            repostCount: 0,
+            likedByMe: false,
+            repostedByMe: false,
+          },
+        },
+        ...current,
+      ]);
+      setPostText("");
+      setPostMedia(null);
+      setPostMediaProgress(0);
+      await refreshUserData();
+      showToast("Post published.");
+    } catch (err) {
+      showToast(err.message || "Could not publish the post.", "error");
+    } finally {
+      setPostingPost(false);
+    }
+  };
+
+  const handleDeletePost = (id) => {
+    setConfirmDeletePostId(id);
+  };
+
+  const executeDeletePost = async () => {
+    if (!confirmDeletePostId) return;
+    const id = confirmDeletePostId;
+    setDeletingPost(true);
+    try {
+      const res = await authedFetch("/api/auth/posts", {
+        method: "DELETE",
+        body: JSON.stringify({ id }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success)
+        throw new Error(json.message || "Could not delete the post.");
+      setPosts((current) => current.filter((post) => post.id !== id));
+      setArchivedPosts((current) => current.filter((post) => post.id !== id));
+      setConfirmDeletePostId(null);
+      await refreshUserData();
+      showToast("Post deleted.");
+    } catch (err) {
+      showToast(err.message || "Could not delete the post.", "error");
+    } finally {
+      setDeletingPost(false);
+    }
+  };
+
+  const handleEditPost = async (post, text) => {
+    const res = await authedFetch("/api/auth/posts", {
+      method: "PATCH",
+      body: JSON.stringify({ id: post.id, action: "edit", text }),
+    });
+    const json = await res.json();
+    if (!res.ok || !json.success)
+      throw new Error(json.message || "Could not edit the post.");
+    const updatePosts = (current) =>
+      current.map((item) =>
+        item.id === post.id ? { ...item, ...json.data.post } : item,
+      );
+    if (post.archivedAt) setArchivedPosts(updatePosts);
+    else setPosts(updatePosts);
+    showToast("Post updated.");
+  };
+
+  const handleArchivePost = async (post, isArchived) => {
+    const action = isArchived ? "restore" : "archive";
+    const res = await authedFetch("/api/auth/posts", {
+      method: "PATCH",
+      body: JSON.stringify({ id: post.id, action }),
+    });
+    const json = await res.json();
+    if (!res.ok || !json.success)
+      throw new Error(
+        json.message ||
+          (isArchived
+            ? "Could not restore the post."
+            : "Could not archive the post."),
+      );
+
+    if (isArchived) {
+      setArchivedPosts((current) =>
+        current.filter((item) => item.id !== post.id),
+      );
+      setPosts((current) => [
+        json.data.post,
+        ...current.filter((item) => item.id !== post.id),
+      ]);
+      showToast("Post restored.");
+    } else {
+      setPosts((current) => current.filter((item) => item.id !== post.id));
+      setArchivedPosts((current) => [
+        json.data.post,
+        ...current.filter((item) => item.id !== post.id),
+      ]);
+      showToast("Post archived.");
+    }
+    await refreshUserData();
+  };
 
   // Save Emergency Contact
   const handleSaveEmergency = async (e) => {
@@ -671,11 +694,10 @@ export default function ProfileView() {
           resolve(blob);
         },
         "image/webp",
-        quality
+        quality,
       );
     });
   }
-
 
   async function convertImageToTwoWebpVariants(file) {
     const imageUrl = URL.createObjectURL(file);
@@ -695,21 +717,13 @@ export default function ProfileView() {
 
       const baseName = file.name.replace(/\.[^/.]+$/, "");
 
-      const mainWebp = new File(
-        [mainBlob],
-        `${baseName}_main.webp`,
-        {
-          type: "image/webp",
-        }
-      );
+      const mainWebp = new File([mainBlob], `${baseName}_main.webp`, {
+        type: "image/webp",
+      });
 
-      const thumbWebp = new File(
-        [thumbBlob],
-        `${baseName}_thumb.webp`,
-        {
-          type: "image/webp",
-        }
-      );
+      const thumbWebp = new File([thumbBlob], `${baseName}_thumb.webp`, {
+        type: "image/webp",
+      });
 
       return {
         mainWebp,
@@ -720,11 +734,7 @@ export default function ProfileView() {
     }
   }
 
-
-  async function handleChangeProfilePhoto(
-    originalFile,
-    setPercent,
-  ) {
+  async function handleChangeProfilePhoto(originalFile, setPercent) {
     try {
       setPercent?.(5);
 
@@ -742,8 +752,7 @@ export default function ProfileView() {
         },
       });
 
-      const mainUrl =
-        mainUploadResult?.url || mainUploadResult;
+      const mainUrl = mainUploadResult?.url || mainUploadResult;
 
       const thumbUploadResult = await uploadToStorage({
         kind: "profile-photo",
@@ -754,26 +763,31 @@ export default function ProfileView() {
         },
       });
 
-      const thumbUrl =
-        thumbUploadResult?.url || thumbUploadResult;
+      const thumbUrl = thumbUploadResult?.url || thumbUploadResult;
 
       setPercent?.(100);
 
-      const profileDataToSave = {
-        avatarURL: mainUrl.publicUrl,
-        photoURL: thumbUrl.publicUrl,
-      };
+      const response = await authedFetch("/api/auth/user/avatar", {
+        method: "PATCH",
+        body: JSON.stringify({
+          avatarURL: mainUrl.publicUrl,
+          photoURL: thumbUrl.publicUrl,
+        }),
+      });
+      const json = await response.json();
+      if (!response.ok || !json.success)
+        throw new Error(json.message || "Could not save your profile photo.");
 
-      if (profileDataToSave) {
-        const refdb = ref(rtdb, `users/${userData.uid}/`);
-        await update(refdb, profileDataToSave);
-      }
+      setProfile((current) => ({
+        ...current,
+        avatarURL: json.data.avatarURL,
+      }));
+      await refreshUserData();
 
       return {
         mainUrl,
         thumbUrl,
       };
-
     } catch (error) {
       console.error("Failed to change profile photo:", error);
       throw error;
@@ -785,13 +799,12 @@ export default function ProfileView() {
     if (!file) return;
 
     try {
-      await handleChangeProfilePhoto(
-        file,
-        setPercent,
-      );
+      await handleChangeProfilePhoto(file, setPercent);
     } catch (error) {
       console.error(error);
+      showToast(error.message || "Failed to change profile photo.", "error");
     } finally {
+      setPercent(0);
       event.target.value = "";
     }
   };
@@ -815,9 +828,7 @@ export default function ProfileView() {
       typeof window !== "undefined"
         ? `${window.location.origin}${publicProfilePath}`
         : publicProfilePath;
-    const shareTitle = isDoctor
-      ? `Dr. ${profile.name}'s Medical Profile | Vitality`
-      : `${profile.name}'s Health Profile | Vitality`;
+    const shareTitle = `${profile.name}'s Vitality Profile`;
 
     if (typeof navigator !== "undefined" && navigator.share) {
       try {
@@ -837,204 +848,48 @@ export default function ProfileView() {
     setIsShareModalOpen(true);
   };
 
-  // Save Doctor Credentials (specialty, license, degree fields)
-  const handleSaveCredentials = async (e) => {
-    e.preventDefault();
-    setFormError("");
-    setSavingCredentials(true);
-    const currentYear = new Date().getFullYear();
-
-    // Client-side validation
-    if (
-      !tempCredentials.specialty ||
-      tempCredentials.specialty.trim().length < 2
-    ) {
-      setFormError("Medical specialty is required (min 2 characters).");
-      setSavingCredentials(false);
-      return;
-    }
-    if (
-      !tempCredentials.licenseNumber ||
-      tempCredentials.licenseNumber.trim().length < 3
-    ) {
-      setFormError("License number is required (min 3 characters).");
-      setSavingCredentials(false);
-      return;
-    }
-    if (
-      !tempCredentials.licenseIssuer ||
-      tempCredentials.licenseIssuer.trim().length < 2
-    ) {
-      setFormError("Issuing institution is required (min 2 characters).");
-      setSavingCredentials(false);
-      return;
-    }
-    const parsedLicYear = parseInt(tempCredentials.licenseYear, 10);
-    if (!parsedLicYear || parsedLicYear < 1950 || parsedLicYear > currentYear) {
-      setFormError(
-        `License issue year must be between 1950 and ${currentYear}.`,
-      );
-      setSavingCredentials(false);
-      return;
-    }
-    const licenseDocName = tempLicenseFile
-      ? tempLicenseFile.name
-      : (tempCredentials.licenseDoc || "").trim();
-    if (!licenseDocName) {
-      setFormError(
-        "A license document is required. Please upload your document.",
-      );
-      setSavingCredentials(false);
-      return;
-    }
-
-    const degreeDocName = tempDegreeFile
-      ? tempDegreeFile.name
-      : (tempCredentials.degreeDoc || "").trim();
-
-    if (tempCredentials.degreeYear) {
-      const parsedDegYear = parseInt(tempCredentials.degreeYear, 10);
-      if (parsedDegYear < 1950 || parsedDegYear > currentYear) {
-        setFormError(
-          `Graduation year must be between 1950 and ${currentYear}.`,
-        );
-        setSavingCredentials(false);
-        return;
-      }
-    }
-
-    try {
-      const payload = {
-        specialty: tempCredentials.specialty.trim(),
-        licenseNumber: tempCredentials.licenseNumber.trim(),
-        licenseIssuer: tempCredentials.licenseIssuer.trim(),
-        licenseYear: parsedLicYear,
-        licenseDoc: licenseDocName,
-        ...(tempCredentials.degreeTitle?.trim() && {
-          degreeTitle: tempCredentials.degreeTitle.trim(),
-        }),
-        ...(tempCredentials.degreeIssuer?.trim() && {
-          degreeIssuer: tempCredentials.degreeIssuer.trim(),
-        }),
-        ...(tempCredentials.degreeYear && {
-          degreeYear: parseInt(tempCredentials.degreeYear, 10),
-        }),
-        ...(degreeDocName && {
-          degreeDoc: degreeDocName,
-        }),
-      };
-
-      const res = await authedFetch("/api/auth/user/profile", {
-        method: "PATCH",
-        body: JSON.stringify(payload),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        throw new Error(json.message || "Failed to save credentials.");
-      }
-
-      // Update local profile state with saved values + re-read certificates from response
-      const updatedProfile = json.data?.profile;
-      setProfile((prev) => ({
-        ...prev,
-        specialty: payload.specialty,
-        licenseNumber: payload.licenseNumber,
-        licenseIssuer: payload.licenseIssuer,
-        licenseYear: payload.licenseYear,
-        licenseDoc: payload.licenseDoc,
-        degreeTitle: payload.degreeTitle || prev.degreeTitle,
-        degreeIssuer: payload.degreeIssuer || prev.degreeIssuer,
-        degreeYear: payload.degreeYear || prev.degreeYear,
-        degreeDoc: payload.degreeDoc || prev.degreeDoc,
-        certificates: Array.isArray(updatedProfile?.certificates)
-          ? updatedProfile.certificates
-          : prev.certificates,
-      }));
-      setHasDoctorCredentials(true);
-      await refreshUserData();
-      setIsEditCredentialsOpen(false);
-      showToast("Doctor credentials updated in RTDB!");
-    } catch (err) {
-      setFormError(err.message || "Could not save credentials.");
-    } finally {
-      setSavingCredentials(false);
-    }
-  };
-
-  // Family Member Management (reciprocal relationships in RTDB)
+  // Family Member Management (reciprocal relationships via backend API)
   const handleAddFamilyMember = async (e) => {
     if (e) e.preventDefault();
 
     if (!selected || selected.length === 0) return;
 
+    const members = selected.map((item) => ({
+      targetUid: item.user?.uid,
+      username: item.user?.username,
+      type: familyType.find((relation) => relation.uid === item.user?.uid)
+        ?.type,
+    }));
+
+    if (members.some((member) => !member.targetUid || !member.type)) {
+      setFamilyError("Please choose a relationship for each selected person.");
+      return;
+    }
+
     setFamilyError("");
     setAddingFamily(true);
 
     try {
-      const updates = {};
-
-      const reverseRelationship = {
-        parent: "child",
-        child: "parent",
-        sibling: "sibling",
-        spouse: "spouse",
-        grandparent: "grandchild",
-        grandchild: "grandparent",
-      };
-
-      const now = Date.now();
-
-      for (const item of selected) {
-        const uid = item.user?.uid;
-
-        const type = familyType.find(
-          (relation) => relation.uid === uid
-        )?.type;
-
-        if (!uid || !type) {
-          console.warn("Invalid selected item:", item);
-          continue;
-        }
-
-        const recipientRelationship =
-          reverseRelationship[type] || "family member";
-
-        updates[`family/${userData.uid}/${uid}`] = {
-          addedAt: now,
-          type,
-          id: uid,
-          accepted: false,
-        };
-
-        const notificationKey = push(
-          ref(rtdb, `notifications/${uid}`)
-        ).key;
-
-        updates[`notifications/${uid}/${notificationKey}`] = {
-          type: "familyLink",
-          from: userData.uid,
-          id: notificationKey,
-          createdAt: now,
-          title: `${userData.name} sent you a family link request`,
-          message: `${userData.name} sent you a request to be your ${recipientRelationship}.`,
-          read: false,
-        };
+      const response = await authedFetch("/api/auth/user/family", {
+        method: "POST",
+        body: JSON.stringify({ members }),
+      });
+      const json = await response.json();
+      if (!response.ok || !json.success) {
+        throw new Error(json.message || "Could not link family member.");
       }
 
-      await update(ref(rtdb), updates);
+      const updatedFamily = json.data?.family || {};
+      setProfile((prev) => ({ ...prev, family: updatedFamily }));
       setSelected([]);
+      setFamilyType([]);
       setIsAddFamilyOpen(false);
 
       showToast("Family member linked successfully!");
       await refreshUserData();
-
     } catch (err) {
       console.error("Failed to link family member:", err);
-
-      setFamilyError(
-        err.message || "Could not link family member."
-      );
-
+      setFamilyError(err.message || "Could not link family member.");
     } finally {
       setAddingFamily(false);
     }
@@ -1044,7 +899,10 @@ export default function ProfileView() {
     if (!targetUid) return;
     setRemovingFamilyId(targetUid);
     try {
-
+      const res = await authedFetch(
+        `/api/auth/user/family?targetUid=${encodeURIComponent(targetUid)}`,
+        { method: "DELETE" },
+      );
       const json = await res.json();
       if (!res.ok || !json.success) {
         throw new Error(json.message || "Failed to remove family member.");
@@ -1054,21 +912,10 @@ export default function ProfileView() {
       showToast("Family member removed.");
       await refreshUserData();
     } catch (err) {
-      showToast(err.message || "Could not remove family member.");
+      showToast(err.message || "Could not remove family member.", "error");
     } finally {
       setRemovingFamilyId(null);
     }
-  };
-
-  const handleManualSync = () => {
-    setTimeout(() => {
-      setVitals((v) => ({ ...v, lastSynced: "Just now" }));
-      showToast(
-        isDoctor
-          ? "Medical credentials synchronized with RTDB registry!"
-          : "Synced telemetry from Apple Health & Fitbit Pro!",
-      );
-    }, 1000);
   };
 
   const compactNumber = new Intl.NumberFormat("en", {
@@ -1078,26 +925,37 @@ export default function ProfileView() {
 
   const handleSignOut = async () => {
     try {
+      await removeCurrentCallPushSubscription();
       await signOut(auth);
       window.location.assign("/login");
     } catch (error) {
       console.error("Firebase sign-out failed:", error);
-      showToast("We couldn't sign you out. Please try again.");
+      showToast("We couldn't sign you out. Please try again.", "error");
     }
   };
 
   return (
     <div className="min-h-dvh bg-background font-brand text-foreground antialiased lg:pl-24">
-
       <DashboardHeader />
 
       {/* Main Container */}
       <main className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-4 pb-32 pt-6 sm:px-6 lg:pb-16 lg:pt-8">
         {/* Toast Alert */}
-        {toastMessage && (
-          <div className="fixed bottom-24 right-5 z-50 flex items-center gap-2.5 rounded-xl border border-emerald-500/30 bg-surface px-4 py-3 text-sm font-medium text-foreground shadow-xl lg:bottom-8">
-            <CheckCircle2 className="size-5 text-emerald-500" />
-            <span>{toastMessage}</span>
+        {toast?.message && (
+          <div
+            role={toast.variant === "error" ? "alert" : "status"}
+            className={`fixed bottom-24 right-5 z-50 flex items-center gap-2.5 rounded-xl border bg-surface px-4 py-3 text-sm font-medium text-foreground shadow-xl lg:bottom-8 ${
+              toast.variant === "error"
+                ? "border-rose-500/40"
+                : "border-emerald-500/30"
+            }`}
+          >
+            {toast.variant === "error" ? (
+              <AlertCircle className="size-5 text-rose-500" />
+            ) : (
+              <CheckCircle2 className="size-5 text-emerald-500" />
+            )}
+            <span>{toast.message}</span>
           </div>
         )}
 
@@ -1113,8 +971,9 @@ export default function ProfileView() {
               </h2>
               {isDoctor && profile.verified && (
                 <span
-                  title="Verified doctor"
-                  aria-label="Verified doctor"
+                  role="img"
+                  title="Verified account"
+                  aria-label="Verified account"
                   className="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground"
                 >
                   ✓
@@ -1128,20 +987,12 @@ export default function ProfileView() {
                 {/* Story-style gradient ring */}
                 <div className="rounded-full bg-gradient-to-r from-cyan-500 via-primary to-blue-600 dark:from-cyan-900 dark:via-primary dark:to-blue-900 p-[3px]">
                   <div className="relative size-20 overflow-hidden rounded-full border-[3px] border-surface bg-surface sm:size-24">
-                    {profile.avatarURL ? (
-                      <Image
-                        src={profile.avatarURL}
-                        alt={profile.name}
-                        fill
-                        sizes="96px"
-                        unoptimized
-                        className="object-cover"
-                      />
-                    ) : (
-                      <div className="flex size-full items-center justify-center bg-primary/20 text-2xl font-bold text-primary">
-                        {profile.name?.[0]?.toUpperCase() || <User className="size-8" />}
-                      </div>
-                    )}
+                    <ProfileAvatar
+                      src={profile.avatarURL}
+                      name={profile.name}
+                      className="size-full rounded-full bg-primary/20"
+                      sizes="96px"
+                    />
                     {percent && Number(percent) < 100 && (
                       <div className="absolute inset-0 grid place-items-center rounded-full overflow-hidden">
                         {/* Water */}
@@ -1151,7 +1002,12 @@ export default function ProfileView() {
                         >
                           {/* Animated waves */}
                           <div className="absolute -top-2 left-0 w-[200%] h-4 animate-wave">
-                            <svg viewBox="0 0 1200 120" preserveAspectRatio="none" className="w-full h-full">
+                            <svg
+                              aria-hidden="true"
+                              viewBox="0 0 1200 120"
+                              preserveAspectRatio="none"
+                              className="w-full h-full"
+                            >
                               <path
                                 d="M0,60 C150,120 350,0 600,60 C850,120 1050,0 1200,60 L1200,120 L0,120 Z"
                                 fill="currentColor"
@@ -1177,7 +1033,7 @@ export default function ProfileView() {
                   onClick={() => fileInputRef.current?.click()}
                   aria-label="Change Photo"
                   title="Change Photo"
-                  disabled={Number(percent) != "100" && percent}
+                  disabled={Number(percent) !== 100 && percent}
                   className="absolute bottom-0 right-0 flex size-7 items-center justify-center rounded-full border-2 border-surface bg-primary text-primary-foreground shadow-md transition hover:scale-110 active:scale-95"
                 >
                   <Camera className="size-3.5" />
@@ -1193,9 +1049,20 @@ export default function ProfileView() {
 
               <ul className="flex flex-1 justify-around text-center">
                 {profileStats.map(({ label, value }) => (
-
                   <li key={label}>
-                    <button onClick={() => label === "followers" ? setFollowersDialog(true) : label === "following" ? setFollowingDialog(true) : ""} className="flex flex-col items-center cursor-pointer gap-0.5 rounded-lg px-2 py-1 transition hover:bg-foreground/5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (label === "followers") setFollowersDialog(true);
+                        else if (label === "following")
+                          setFollowingDialog(true);
+                        else
+                          document
+                            .getElementById("posts")
+                            ?.scrollIntoView({ behavior: "smooth" });
+                      }}
+                      className="flex flex-col items-center cursor-pointer gap-0.5 rounded-lg px-2 py-1 transition hover:bg-foreground/5"
+                    >
                       <span className="text-base font-bold leading-tight text-foreground sm:text-lg">
                         {compactNumber.format(value)}
                       </span>
@@ -1203,23 +1070,22 @@ export default function ProfileView() {
                     </button>
                   </li>
                 ))}
-
               </ul>
             </div>
             {/* Name, category, bio */}
             <div className="mt-4 flex flex-col gap-0.5">
               <p className="text-sm font-bold text-foreground">
-                {isDoctor && !profile.name.toLowerCase().startsWith("dr")
-                  ? `Dr. ${profile.name}`
-                  : profile.name}
+                {profile.name}
               </p>
-              <p className="text-xs capitalize text-muted">
-                {[isDoctor ? "Licensed Doctor" : profile.type, isDoctor && profile.specialty]
-                  .filter(Boolean)
-                  .join(" • ")}
+              <p className="text-xs text-muted">
+                {userData?.type === "doctor" && userData?.verified === true
+                  ? userData?.specialty || "Verified Healthcare Professional"
+                  : "Vitality Member"}
               </p>
               {profile.bio && (
-                <p className="mt-1 text-sm leading-snug text-foreground">{profile.bio}</p>
+                <p className="mt-1 text-sm leading-snug text-foreground">
+                  {profile.bio}
+                </p>
               )}
               <p className="mt-1 flex items-center gap-1.5 text-xs text-muted">
                 <Calendar className="size-3.5 text-primary" />
@@ -1229,21 +1095,9 @@ export default function ProfileView() {
 
             {/* Status chips */}
             <div className="mt-3 flex flex-wrap gap-1.5">
-              {isDoctor ? (
-                profile.verified ? (
-                  <span className="rounded-md bg-emerald-500/10 px-2 py-0.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                    Board Verified ✓
-                  </span>
-                ) : (
-                  <span className="rounded-md bg-amber-500/10 px-2 py-0.5 text-xs font-semibold text-amber-600 dark:text-amber-400">
-                    Pending Review
-                  </span>
-                )
-              ) : (
-                <span className="rounded-md bg-emerald-500/10 px-2 py-0.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-                  Active
-                </span>
-              )}
+              <span className="rounded-md bg-emerald-500/10 px-2 py-0.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                Active
+              </span>
               {profile.gender && (
                 <span className="rounded-md bg-accent/60 px-2 py-0.5 text-xs font-semibold capitalize text-accent-foreground">
                   {profile.gender}
@@ -1261,7 +1115,6 @@ export default function ProfileView() {
               <button
                 type="button"
                 onClick={() => {
-
                   setFormError("");
                   setIsEditProfileOpen(true);
                 }}
@@ -1307,603 +1160,351 @@ export default function ProfileView() {
                 <MapPin className="size-3.5 shrink-0 text-primary" />
                 <span>{profile.country || "Country not set"}</span>
               </div>
-              {isDoctor && profile.licenseNumber && (
-                <div className="flex items-center gap-2 border-t border-border/50 pt-1.5 font-medium text-foreground">
-                  <FileCheck className="size-3.5 shrink-0 text-primary" />
-                  <span>Lic: {profile.licenseNumber}</span>
-                </div>
-              )}
             </div>
+
+            <button
+              type="button"
+              onClick={() => setIsSignOutModalOpen(true)}
+              className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/5 py-2 text-xs font-semibold text-rose-600 transition hover:bg-rose-500/15 dark:text-rose-400"
+            >
+              Sign out
+            </button>
           </div>
 
           {/* ================= RIGHT COLUMN ================= */}
           <div className="flex flex-col gap-6 lg:col-span-8">
-            {/* IF TYPE === DOCTOR: SHOW DOCTOR CERTIFICATES INSTEAD OF HEALTH VITALS */}
-            {isDoctor ? (
-              <div className="flex flex-col gap-4">
-                {/* Section header */}
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <h3 className="text-lg font-bold tracking-tight text-foreground sm:text-xl flex items-center gap-2">
-                      <Award className="size-5 text-primary" />
-                      Doctor Credentials & Medical Certificates
-                    </h3>
-                    <p className="text-xs text-muted">
-                      {hasDoctorCredentials
-                        ? "Professional verification data from your registration — stored in Vitality RTDB"
-                        : "Credentials are not configured yet • Showing reference examples below"}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold ${hasDoctorCredentials
-                        ? profile.verified
-                          ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
-                          : "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
-                        : "bg-muted/20 text-muted border border-border"
-                        }`}
-                    >
-                      {hasDoctorCredentials ? (
-                        profile.verified ? (
-                          <>
-                            <CheckCircle2 className="size-3.5" />
-                            Board Verified
-                          </>
-                        ) : (
-                          <>
-                            <Clock className="size-3.5 animate-pulse" />
-                            Under Review
-                          </>
-                        )
-                      ) : (
-                        <>
-                          <AlertCircle className="size-3.5" />
-                          Not Submitted
-                        </>
-                      )}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setTempCredentials({
-                          specialty: profile.specialty || "",
-                          licenseNumber: profile.licenseNumber || "",
-                          licenseIssuer: profile.licenseIssuer || "",
-                          licenseYear: profile.licenseYear || "",
-                          licenseDoc: profile.licenseDoc || "",
-                          degreeTitle: profile.degreeTitle || "",
-                          degreeIssuer: profile.degreeIssuer || "",
-                          degreeYear: profile.degreeYear || "",
-                          degreeDoc: profile.degreeDoc || "",
-                        });
-                        setTempLicenseFile(null);
-                        setTempDegreeFile(null);
-                        setFormError("");
-                        setIsEditCredentialsOpen(true);
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary hover:text-white"
-                    >
-                      {hasDoctorCredentials ? (
-                        <>
-                          <Pencil className="size-3.5" />
-                          Edit Credentials
-                        </>
-                      ) : (
-                        <>
-                          <Upload className="size-3.5" />
-                          Enter Verification Details
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  {hasDoctorCredentials ? (
-                    <>
-                      {/* REAL LICENSE CARD */}
-                      <div
-                        className={`flex flex-col justify-between p-5 ${GLASS_CARD}`}
-                      >
-                        <div>
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="flex items-center gap-3">
-                              <div className="grid size-11 place-items-center rounded-xl bg-primary/10 text-primary border border-primary/20">
-                                <FileCheck className="size-6" />
-                              </div>
-                              <div>
-                                <h4 className="text-sm font-bold text-foreground">
-                                  Medical License –{" "}
-                                  {profile.specialty || "Specialty"}
-                                </h4>
-                                <p className="text-xs text-muted">
-                                  {profile.licenseIssuer ||
-                                    "Issuing Institution"}
-                                </p>
-                              </div>
-                            </div>
-                            <span
-                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${profile.licenseStatus === "approved" ||
-                                profile.verified
-                                ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                                : profile.licenseStatus === "rejected"
-                                  ? "bg-rose-500/10 text-rose-600 dark:text-rose-400"
-                                  : "bg-amber-500/10 text-amber-600 dark:text-amber-400"
-                                }`}
-                            >
-                              {profile.licenseStatus === "approved" ||
-                                profile.verified
-                                ? "Approved"
-                                : profile.licenseStatus === "rejected"
-                                  ? "Rejected"
-                                  : "Under Review"}
-                            </span>
-                          </div>
-
-                          <div className="mt-4 space-y-1.5 rounded-xl bg-background/50 p-3 text-xs text-muted">
-                            <div className="flex justify-between">
-                              <span>License No.:</span>
-                              <span className="font-semibold text-foreground font-mono">
-                                {profile.licenseNumber || "—"}
-                              </span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span>Issue Year:</span>
-                              <span className="font-semibold text-foreground">
-                                {profile.licenseYear || "—"}
-                              </span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span>Specialty:</span>
-                              <span className="font-semibold text-foreground">
-                                {profile.specialty || "—"}
-                              </span>
-                            </div>
-                            {profile.licenseDoc && (
-                              <div className="flex justify-between items-center gap-2">
-                                <span>Document:</span>
-                                <span className="truncate max-w-[150px] font-mono text-[11px] text-primary bg-primary/5 px-2 py-0.5 rounded border border-primary/20">
-                                  {profile.licenseDoc}
-                                </span>
-                              </div>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="mt-4 flex items-center justify-between border-t border-border/60 pt-3 text-xs">
-                          <span className="text-[11px] text-muted">
-                            License Credential
-                          </span>
-                          <span className="font-semibold text-primary">
-                            {profile.licenseStatus === "approved" ||
-                              profile.verified
-                              ? "Verified Record"
-                              : "Pending Approval"}
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* REAL DEGREE CARD (or empty placeholder if not set) */}
-                      {profile.degreeTitle ||
-                        profile.degreeIssuer ||
-                        profile.degreeYear ||
-                        profile.degreeDoc ? (
-                        <div
-                          className={`flex flex-col justify-between p-5 ${GLASS_CARD}`}
-                        >
-                          <div>
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="flex items-center gap-3">
-                                <div className="grid size-11 place-items-center rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
-                                  <GraduationCap className="size-6" />
-                                </div>
-                                <div>
-                                  <h4 className="text-sm font-bold text-foreground">
-                                    {profile.degreeTitle || "Medical Degree"}
-                                  </h4>
-                                  <p className="text-xs text-muted">
-                                    {profile.degreeIssuer ||
-                                      "University / Institution"}
-                                  </p>
-                                </div>
-                              </div>
-                              <span
-                                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${profile.degreeStatus === "approved" ||
-                                  profile.verified
-                                  ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                                  : profile.degreeStatus === "rejected"
-                                    ? "bg-rose-500/10 text-rose-600 dark:text-rose-400"
-                                    : "bg-amber-500/10 text-amber-600 dark:text-amber-400"
-                                  }`}
-                              >
-                                {profile.degreeStatus === "approved" ||
-                                  profile.verified
-                                  ? "Approved"
-                                  : profile.degreeStatus === "rejected"
-                                    ? "Rejected"
-                                    : "Under Review"}
-                              </span>
-                            </div>
-
-                            <div className="mt-4 space-y-1.5 rounded-xl bg-background/50 p-3 text-xs text-muted">
-                              {profile.degreeYear && (
-                                <div className="flex justify-between">
-                                  <span>Graduation Year:</span>
-                                  <span className="font-semibold text-foreground">
-                                    {profile.degreeYear}
-                                  </span>
-                                </div>
-                              )}
-                              {profile.degreeIssuer && (
-                                <div className="flex justify-between">
-                                  <span>University:</span>
-                                  <span className="font-semibold text-foreground">
-                                    {profile.degreeIssuer}
-                                  </span>
-                                </div>
-                              )}
-                              {profile.degreeDoc && (
-                                <div className="flex justify-between items-center gap-2">
-                                  <span>Document:</span>
-                                  <span className="truncate max-w-[150px] font-mono text-[11px] text-primary bg-primary/5 px-2 py-0.5 rounded border border-primary/20">
-                                    {profile.degreeDoc}
-                                  </span>
-                                </div>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="mt-4 flex items-center justify-between border-t border-border/60 pt-3 text-xs">
-                            <span className="text-[11px] text-muted">
-                              Academic Credential
-                            </span>
-                            <span className="font-semibold text-primary">
-                              {profile.degreeStatus === "approved" ||
-                                profile.verified
-                                ? "Verified Record"
-                                : "Pending Approval"}
-                            </span>
-                          </div>
-                        </div>
-                      ) : (
-                        <div
-                          className={`flex flex-col items-center justify-center p-6 text-center ${GLASS_CARD} border-dashed opacity-75`}
-                        >
-                          <GraduationCap className="size-10 text-muted mb-2" />
-                          <p className="text-sm font-semibold text-foreground">
-                            No Degree Document on File
-                          </p>
-                          <p className="text-xs text-muted mt-1 max-w-[220px]">
-                            Medical degree or diploma is optional. You can add
-                            it anytime via Edit Credentials.
-                          </p>
-                        </div>
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      {/* REFERENCE EXAMPLE 1: Medical Practice License */}
-                      <div
-                        className={`flex flex-col justify-between p-5 ${GLASS_CARD} relative overflow-hidden border-dashed`}
-                      >
-                        <div className="absolute right-3 top-3">
-                          <span className="rounded-full bg-primary/10 border border-primary/20 px-2 py-0.5 text-[10px] font-bold text-primary">
-                            Reference Example
-                          </span>
-                        </div>
-                        <div>
-                          <div className="flex items-start gap-3">
-                            <div className="grid size-11 place-items-center rounded-xl bg-primary/10 text-primary border border-primary/20">
-                              <FileCheck className="size-6" />
-                            </div>
-                            <div>
-                              <h4 className="text-sm font-bold text-foreground">
-                                Medical Practice License (Example)
-                              </h4>
-                              <p className="text-xs text-muted">
-                                State Medical Licensing Authority
-                              </p>
-                            </div>
-                          </div>
-
-                          <div className="mt-4 space-y-1.5 rounded-xl bg-background/50 p-3 text-xs text-muted">
-                            <div className="flex justify-between">
-                              <span>License No.:</span>
-                              <span className="font-semibold text-foreground font-mono">
-                                MD-984201
-                              </span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span>Issue Year:</span>
-                              <span className="font-semibold text-foreground">
-                                2021
-                              </span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span>Specialty:</span>
-                              <span className="font-semibold text-foreground">
-                                Cardiology
-                              </span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span>Sample Doc:</span>
-                              <span className="font-mono text-[11px] text-primary">
-                                medical_license_sample.pdf
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="mt-4 flex items-center justify-between border-t border-border/60 pt-3 text-xs">
-                          <span className="text-[11px] text-muted">
-                            License Credential
-                          </span>
-                          <span className="font-semibold text-amber-500">
-                            Action Required
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* REFERENCE EXAMPLE 2: Medical Degree */}
-                      <div
-                        className={`flex flex-col justify-between p-5 ${GLASS_CARD} relative overflow-hidden border-dashed`}
-                      >
-                        <div className="absolute right-3 top-3">
-                          <span className="rounded-full bg-primary/10 border border-primary/20 px-2 py-0.5 text-[10px] font-bold text-primary">
-                            Reference Example
-                          </span>
-                        </div>
-                        <div>
-                          <div className="flex items-start gap-3">
-                            <div className="grid size-11 place-items-center rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20">
-                              <GraduationCap className="size-6" />
-                            </div>
-                            <div>
-                              <h4 className="text-sm font-bold text-foreground">
-                                Doctor of Medicine (M.D.) (Example)
-                              </h4>
-                              <p className="text-xs text-muted">
-                                Faculty of Medicine & Surgery
-                              </p>
-                            </div>
-                          </div>
-
-                          <div className="mt-4 space-y-1.5 rounded-xl bg-background/50 p-3 text-xs text-muted">
-                            <div className="flex justify-between">
-                              <span>Degree Title:</span>
-                              <span className="font-semibold text-foreground">
-                                Bachelor of Medicine & Surgery (MBBCh)
-                              </span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span>Graduation Year:</span>
-                              <span className="font-semibold text-foreground">
-                                2018
-                              </span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span>Sample Diploma:</span>
-                              <span className="font-mono text-[11px] text-primary">
-                                medical_degree_sample.pdf
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-
-                        <div className="mt-4 flex items-center justify-between border-t border-border/60 pt-3 text-xs">
-                          <span className="text-[11px] text-muted">
-                            Academic Credential
-                          </span>
-                          <span className="font-semibold text-amber-500">
-                            Action Required
-                          </span>
-                        </div>
-                      </div>
-                    </>
-                  )}
-                </div>
-              </div>
-            ) : (
-              /* IF TYPE === USER: HEALTH METRICS / VITALS SECTION */
-              <div className="flex flex-col gap-3">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h3 className="text-lg font-bold tracking-tight text-foreground sm:text-xl">
-                      Health Metrics & Vitals
-                    </h3>
-                    <p className="text-xs text-muted">
-                      {vitals.height && vitals.weight && vitals.bloodType
-                        ? `Continuous biometric stream • Synced ${vitals.lastSynced || "Today"}`
-                        : "Vitals are not configured yet • Showing reference examples below"}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsEditVitalsOpen(true);
-                    }}
-                    className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:opacity-90"
-                  >
-                    <Pencil className="size-3" />
-                    {vitals.height && vitals.weight && vitals.bloodType ? "Update Vitals" : "Enter Your Vitals"}
-                  </button>
-                </div>
-
-                {/* Banner when vitals are not set yet */}
-                {!vitals.height && !vitals.weight && !vitals.bloodType && (
-                  <div className="flex items-center gap-2.5 rounded-xl border border-primary/30 bg-primary/10 p-3 text-xs text-foreground">
-                    <AlertCircle className="size-4 shrink-0 text-primary" />
-                    <span>
-                      <strong>Notice:</strong> Your vitals are currently empty.
-                      The figures below are examples for reference. Click{" "}
-                      <strong>&quot;Enter Your Vitals&quot;</strong> to log your
-                      measurements.
-                    </span>
-                  </div>
-                )}
-
-                {/* 3 Metric Cards (HEIGHT, WEIGHT, BLOOD TYPE) */}
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                  {/* HEIGHT CARD */}
-                  <div
-                    className={`flex flex-col justify-between p-5 ${GLASS_CARD}`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold tracking-wider text-muted uppercase">
-                        HEIGHT
-                      </span>
-                      <div className="grid size-8 place-items-center rounded-lg bg-teal-500/10 text-teal-600 dark:text-teal-400">
-                        <Ruler className="size-4" />
-                      </div>
-                    </div>
-
-                    <div className="mt-4 flex items-baseline gap-1.5">
-                      {vitals.height ? (
-                        <>
-                          <span className="text-3xl font-extrabold tracking-tight text-foreground sm:text-4xl">
-                            {vitals.height}
-                          </span>
-                          <span className="text-sm font-semibold text-muted">
-                            cm
-                          </span>
-                        </>
-                      ) : (
-                        <div className="flex flex-col">
-                          <span className="text-3xl font-extrabold tracking-tight text-muted/60">
-                            —
-                          </span>
-                          <span className="mt-1 text-[11px] font-semibold text-primary">
-                            e.g. 172 cm (5&apos;8&quot;)
-                          </span>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="mt-3 flex items-center justify-between border-t border-border/60 pt-2 text-xs text-muted">
-                      <span>
-                        {vitals ? `${feet}' ${inches}"` : "Not set yet"}
-                      </span>
-                      <span className="text-teal-600 dark:text-teal-400 font-medium">
-                        {vitals ? "Adult Standard" : "Click to enter"}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* WEIGHT CARD */}
-                  <div
-                    className={`flex flex-col justify-between p-5 ${GLASS_CARD}`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold tracking-wider text-muted uppercase">
-                        WEIGHT
-                      </span>
-                      <div className="grid size-8 place-items-center rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400">
-                        <Scale className="size-4" />
-                      </div>
-                    </div>
-
-                    <div className="mt-4 flex items-baseline gap-1.5">
-                      {vitals.weight ? (
-                        <>
-                          <span className="text-3xl font-extrabold tracking-tight text-foreground sm:text-4xl">
-                            {vitals.weight}
-                          </span>
-                          <span className="text-sm font-semibold text-muted">
-                            kg
-                          </span>
-                        </>
-                      ) : (
-                        <div className="flex flex-col">
-                          <span className="text-3xl font-extrabold tracking-tight text-muted/60">
-                            —
-                          </span>
-                          <span className="mt-1 text-[11px] font-semibold text-primary">
-                            e.g. 64.5 kg (142 lbs)
-                          </span>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="mt-3 flex items-center justify-between border-t border-border/60 pt-2 text-xs text-muted">
-                      <span>
-                        {vitals.weight && vitals.height ? `${weightLbs} lbs` : "Not set yet"}
-                      </span>
-                      {vitals.weight && vitals.height ? (
-                        <span className={`font-semibold ${bmiStatus.color}`}>
-                          BMI {bmi}
-                        </span>
-                      ) : (
-                        <span className="text-blue-600 dark:text-blue-400 font-medium">
-                          Auto-BMI
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* BLOOD TYPE CARD */}
-                  <div
-                    className={`flex flex-col justify-between p-5 ${GLASS_CARD}`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold tracking-wider text-muted uppercase">
-                        BLOOD TYPE
-                      </span>
-                      <div className="grid size-8 place-items-center rounded-lg bg-rose-500/10 text-rose-500">
-                        <Droplet className="size-4 fill-rose-500 text-rose-500" />
-                      </div>
-                    </div>
-
-                    <div className="mt-4 flex items-baseline gap-2">
-                      {vitals.bloodType ? (
-                        <>
-                          <span className="text-3xl font-extrabold tracking-tight text-foreground sm:text-4xl">
-                            {vitals.bloodType}
-                          </span>
-                          <span className="text-xs font-bold uppercase tracking-wider text-rose-500">
-                            {vitals.bloodRh}
-                          </span>
-                        </>
-                      ) : (
-                        <div className="flex flex-col">
-                          <span className="text-3xl font-extrabold tracking-tight text-muted/60">
-                            —
-                          </span>
-                          <span className="mt-1 text-[11px] font-semibold text-primary">
-                            e.g. A+ POS
-                          </span>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="mt-3 flex items-center justify-between border-t border-border/60 pt-2 text-xs text-muted">
-                      <span>
-                        {vitals
-                          ? `Rh ${vitals.bloodRh === "POS" ? "Positive" : "Negative"}`
-                          : "Not set yet"}
-                      </span>
-                      <span className="font-medium text-foreground">
-                        {vitals ? "Donor Match" : "Click to select"}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </div>
+            {userData?.requestedType === "doctor" &&
+              userData?.type !== "doctor" && <DoctorApplication />}
+            {userData?.type === "doctor" && userData?.verified === true && (
+              <DoctorAchievements />
             )}
 
-            {/* FAMILY MEMBERS SECTION */}
-            {!isDoctor && (
-              <div className="flex flex-col gap-3">
-                <div className="flex items-center justify-between">
+            <div className="flex flex-col gap-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-lg font-bold tracking-tight text-foreground sm:text-xl">
+                    Health Metrics & Vitals
+                  </h3>
+                  <p className="text-xs text-muted">
+                    {hasHeight || hasWeight || hasBloodType
+                      ? `Saved measurements${lastVitalsUpdate ? ` • Last updated ${lastVitalsUpdate}` : ""}`
+                      : "No measurements saved yet."}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsEditVitalsOpen(true);
+                  }}
+                  className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground shadow-sm transition hover:opacity-90"
+                >
+                  <Pencil className="size-3" />
+                  {hasHeight && hasWeight && hasBloodType
+                    ? "Update Vitals"
+                    : "Enter Your Vitals"}
+                </button>
+              </div>
+
+              {/* Banner when vitals are not set yet */}
+              {!hasHeight && !hasWeight && !hasBloodType && (
+                <div className="flex items-center gap-2.5 rounded-xl border border-primary/30 bg-primary/10 p-3 text-xs text-foreground">
+                  <AlertCircle className="size-4 shrink-0 text-primary" />
+                  <span>
+                    Add your own measurements to see them here. No sample health
+                    data is shown.
+                  </span>
+                </div>
+              )}
+
+              {/* 3 Metric Cards (HEIGHT, WEIGHT, BLOOD TYPE) */}
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                {/* HEIGHT CARD */}
+                <button
+                  type="button"
+                  onClick={() => setIsEditVitalsOpen(true)}
+                  className={`flex w-full cursor-pointer flex-col justify-between p-5 text-left transition hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${GLASS_CARD}`}
+                >
+                  <div className="flex w-full items-center justify-between">
+                    <span className="text-xs font-bold tracking-wider text-muted uppercase">
+                      HEIGHT
+                    </span>
+                    <div className="grid size-8 place-items-center rounded-lg bg-teal-500/10 text-teal-600 dark:text-teal-400">
+                      <Ruler className="size-4" />
+                    </div>
+                  </div>
+
+                  <div className="mt-4 flex items-baseline gap-1.5">
+                    {hasHeight ? (
+                      <>
+                        <span className="text-3xl font-extrabold tracking-tight text-foreground sm:text-4xl">
+                          {vitals.height}
+                        </span>
+                        <span className="text-sm font-semibold text-muted">
+                          cm
+                        </span>
+                      </>
+                    ) : (
+                      <div className="flex flex-col">
+                        <span className="text-3xl font-extrabold tracking-tight text-muted/60">
+                          —
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="mt-3 flex w-full items-center justify-between border-t border-border/60 pt-2 text-xs text-muted">
+                    <span>
+                      {hasHeight ? `${feet}' ${inches}"` : "Not set yet"}
+                    </span>
+                    <span className="text-teal-600 dark:text-teal-400 font-medium">
+                      {hasHeight ? "Saved" : "Click to enter"}
+                    </span>
+                  </div>
+                </button>
+
+                {/* WEIGHT CARD */}
+                <button
+                  type="button"
+                  onClick={() => setIsEditVitalsOpen(true)}
+                  className={`flex w-full cursor-pointer flex-col justify-between p-5 text-left transition hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${GLASS_CARD}`}
+                >
+                  <div className="flex w-full items-center justify-between">
+                    <span className="text-xs font-bold tracking-wider text-muted uppercase">
+                      WEIGHT
+                    </span>
+                    <div className="grid size-8 place-items-center rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400">
+                      <Scale className="size-4" />
+                    </div>
+                  </div>
+
+                  <div className="mt-4 flex items-baseline gap-1.5">
+                    {hasWeight ? (
+                      <>
+                        <span className="text-3xl font-extrabold tracking-tight text-foreground sm:text-4xl">
+                          {vitals.weight}
+                        </span>
+                        <span className="text-sm font-semibold text-muted">
+                          kg
+                        </span>
+                      </>
+                    ) : (
+                      <div className="flex flex-col">
+                        <span className="text-3xl font-extrabold tracking-tight text-muted/60">
+                          —
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="mt-3 flex w-full items-center justify-between border-t border-border/60 pt-2 text-xs text-muted">
+                    <span>
+                      {hasWeight ? `${weightLbs} lbs` : "Not set yet"}
+                    </span>
+                    {bmi && bmiStatus ? (
+                      <span className={`font-semibold ${bmiStatus.color}`}>
+                        BMI {bmi}
+                      </span>
+                    ) : (
+                      <span className="text-blue-600 dark:text-blue-400 font-medium">
+                        {hasWeight && hasHeight
+                          ? "BMI unavailable"
+                          : "Click to enter"}
+                      </span>
+                    )}
+                  </div>
+                </button>
+
+                {/* BLOOD TYPE CARD */}
+                <button
+                  type="button"
+                  onClick={() => setIsEditVitalsOpen(true)}
+                  className={`flex w-full cursor-pointer flex-col justify-between p-5 text-left transition hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${GLASS_CARD}`}
+                >
+                  <div className="flex w-full items-center justify-between">
+                    <span className="text-xs font-bold tracking-wider text-muted uppercase">
+                      BLOOD TYPE
+                    </span>
+                    <div className="grid size-8 place-items-center rounded-lg bg-rose-500/10 text-rose-500">
+                      <Droplet className="size-4 fill-rose-500 text-rose-500" />
+                    </div>
+                  </div>
+
+                  <div className="mt-4 flex items-baseline gap-2">
+                    {hasBloodType ? (
+                      <span className="text-3xl font-extrabold tracking-tight text-foreground sm:text-4xl">
+                        {vitals.bloodType}
+                        {vitals.bloodRh === "POS" ? "+" : "-"}
+                      </span>
+                    ) : (
+                      <div className="flex flex-col">
+                        <span className="text-3xl font-extrabold tracking-tight text-muted/60">
+                          —
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="mt-3 flex w-full items-center justify-between border-t border-border/60 pt-2 text-xs text-muted">
+                    <span>
+                      {hasBloodType
+                        ? `Rh ${vitals.bloodRh === "POS" ? "Positive" : "Negative"}`
+                        : "Not set yet"}
+                    </span>
+                    <span className="font-medium text-foreground">
+                      {hasBloodType ? "Saved" : "Click to select"}
+                    </span>
+                  </div>
+                </button>
+              </div>
+            </div>
+            {/* EMERGENCY CONTACT SECTION */}
+            <div className={`flex flex-col gap-3 p-5 ${GLASS_CARD}`}>
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-bold tracking-tight text-foreground">
+                    Emergency Contact
+                  </h3>
+                  <p className="text-xs text-muted">
+                    Trusted person to contact in case of an emergency
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFormError("");
+                    setIsEditEmergencyOpen(true);
+                  }}
+                  className="flex shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground shadow-sm transition hover:opacity-90"
+                >
+                  <Pencil className="size-3" />
+                  {emergencyContact?.name ? "Update" : "Add Contact"}
+                </button>
+              </div>
+              {emergencyContact?.name ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/60 bg-background/60 px-4 py-3 text-xs">
                   <div>
-                    <h3 className="text-lg font-bold tracking-tight text-foreground sm:text-xl flex items-center gap-2">
-                      <Users className="size-5 text-primary" />
-                      Family Members
-                    </h3>
-                    <p className="text-xs text-muted">
-                      Connected family health records & reciprocal relationships
-                      in RTDB
+                    <p className="font-bold text-foreground">
+                      {emergencyContact.name}
+                      {emergencyContact.relationship
+                        ? ` · ${emergencyContact.relationship}`
+                        : ""}
+                    </p>
+                    <p className="mt-0.5 text-muted">
+                      {emergencyContact.phone}
                     </p>
                   </div>
+                  {emergencyContact.notes && (
+                    <p className="w-full text-muted">
+                      {emergencyContact.notes}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <p className="text-xs text-muted">
+                  No emergency contact added yet.
+                </p>
+              )}
+            </div>
+
+            {/* FAMILY MEMBERS SECTION */}
+            <div className="flex flex-col gap-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-lg font-bold tracking-tight text-foreground sm:text-xl flex items-center gap-2">
+                    <Users className="size-5 text-primary" />
+                    Family Members
+                  </h3>
+                  <p className="text-xs text-muted">
+                    Connected family members for shared care coordination
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFamilyType([]);
+                    setFamilyError("");
+                    setIsAddFamilyOpen(true);
+                  }}
+                  className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground shadow-sm transition hover:opacity-90"
+                >
+                  <UserPlus className="size-3.5" />
+                  Add Member
+                </button>
+              </div>
+
+              {/* Family Members Grid / Empty State */}
+              {familyArr && Object.keys(familyArr).length > 0 ? (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {Object.values(familyArr).map((member) => {
+                    const relMeta = RELATIONSHIP_LABELS[member.type] || {
+                      label: member.type || "Family",
+                      color: "bg-primary/10 text-primary border-primary/20",
+                    };
+                    return (
+                      <div
+                        key={member.id || member.username}
+                        className={`flex flex-col justify-between p-4.5 ${GLASS_CARD}`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-3">
+                            <div className="grid size-11 place-items-center rounded-xl bg-primary/10 text-primary font-bold border border-primary/20">
+                              {member.name?.[0]?.toUpperCase() || (
+                                <User className="size-5" />
+                              )}
+                            </div>
+                            <div>
+                              <h4 className="text-sm font-bold text-foreground">
+                                {member.name || "Family Member"}
+                              </h4>
+                              <p className="text-xs text-muted font-mono">
+                                @{member.username}
+                              </p>
+                            </div>
+                          </div>
+
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold border capitalize ${relMeta.color}`}
+                          >
+                            {relMeta.label}
+                          </span>
+                        </div>
+
+                        <div className="mt-4 flex items-center justify-between border-t border-border/60 pt-3 text-xs">
+                          <span className="text-[11px] text-muted">
+                            Linked{" "}
+                            {member.createdAt
+                              ? formatMemberDate(member.createdAt)
+                              : "Recently"}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={removingFamilyId === member.id}
+                            onClick={() => handleRemoveFamilyMember(member.id)}
+                            className="font-semibold text-rose-500 hover:text-rose-600 transition text-[11px] disabled:opacity-50"
+                          >
+                            {removingFamilyId === member.id
+                              ? "Removing…"
+                              : "Remove"}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div
+                  className={`flex flex-col items-center justify-center p-6 text-center ${GLASS_CARD} border-dashed`}
+                >
+                  <div className="grid size-12 place-items-center rounded-full bg-primary/10 text-primary mb-2">
+                    <Users className="size-6" />
+                  </div>
+                  <p className="text-sm font-bold text-foreground">
+                    No Family Members Linked
+                  </p>
+                  <p className="text-xs text-muted mt-1 max-w-[280px]">
+                    Connect parents, children, spouse, or siblings to coordinate
+                    care and emergency access.
+                  </p>
                   <button
                     type="button"
                     onClick={() => {
@@ -1911,259 +1512,170 @@ export default function ProfileView() {
                       setFamilyError("");
                       setIsAddFamilyOpen(true);
                     }}
-                    className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:opacity-90"
+                    className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary hover:text-white"
                   >
                     <UserPlus className="size-3.5" />
-                    Add Member
+                    Link First Member
                   </button>
                 </div>
-
-                {/* Family Members Grid / Empty State */}
-                {familyArr && Object.keys(familyArr).length > 0 ? (
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    {Object.values(familyArr).map((member) => {
-                      const relMeta = RELATIONSHIP_LABELS[member.type] || {
-                        label: member.type || "Family",
-                        color: "bg-primary/10 text-primary border-primary/20",
-                      };
-                      return (
-                        <div
-                          key={member.id || member.username}
-                          className={`flex flex-col justify-between p-4.5 ${GLASS_CARD}`}
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="flex items-center gap-3">
-                              <div className="grid size-11 place-items-center rounded-xl bg-primary/10 text-primary font-bold border border-primary/20">
-                                {member.name?.[0]?.toUpperCase() || (
-                                  <User className="size-5" />
-                                )}
-                              </div>
-                              <div>
-                                <h4 className="text-sm font-bold text-foreground">
-                                  {member.name || "Family Member"}
-                                </h4>
-                                <p className="text-xs text-muted font-mono">
-                                  @{member.username}
-                                </p>
-                              </div>
-                            </div>
-
-                            <span
-                              className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold border capitalize ${relMeta.color}`}
-                            >
-                              {relMeta.label}
-                            </span>
-                          </div>
-
-                          <div className="mt-4 flex items-center justify-between border-t border-border/60 pt-3 text-xs">
-                            <span className="text-[11px] text-muted">
-                              Linked{" "}
-                              {member.createdAt
-                                ? formatMemberDate(member.createdAt)
-                                : "Recently"}
-                            </span>
-                            <button
-                              type="button"
-                              disabled={removingFamilyId === member.id}
-                              onClick={() =>
-                                handleRemoveFamilyMember(member.id)
-                              }
-                              className="font-semibold text-rose-500 hover:text-rose-600 transition text-[11px] disabled:opacity-50"
-                            >
-                              {removingFamilyId === member.id
-                                ? "Removing…"
-                                : "Remove"}
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div
-                    className={`flex flex-col items-center justify-center p-6 text-center ${GLASS_CARD} border-dashed`}
-                  >
-                    <div className="grid size-12 place-items-center rounded-full bg-primary/10 text-primary mb-2">
-                      <Users className="size-6" />
-                    </div>
-                    <p className="text-sm font-bold text-foreground">
-                      No Family Members Linked
-                    </p>
-                    <p className="text-xs text-muted mt-1 max-w-[280px]">
-                      Connect parents, children, spouse, or siblings to
-                      coordinate care and emergency access.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFamilyType([]);
-                        setFamilyError("");
-                        setIsAddFamilyOpen(true);
-                      }}
-                      className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary hover:text-white"
-                    >
-                      <UserPlus className="size-3.5" />
-                      Link First Member
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* 2. SECURITY & PREFERENCES SECTION */}
-            <div className="flex flex-col gap-3">
-              <h3 className="text-base font-bold text-foreground">
-                Account & Security Settings
-              </h3>
-
-              <div
-                className={`divide-y divide-border/60 overflow-hidden ${GLASS_CARD}`}
-              >
-                {/* Security Item */}
-                <div className="flex items-center justify-between p-4.5 transition hover:bg-surface/50">
-                  <div className="flex items-center gap-3.5">
-                    <div className="grid size-11 place-items-center rounded-xl bg-cyan-500/10 text-cyan-600 dark:text-cyan-400">
-                      <ShieldCheck className="size-5" />
-                    </div>
-                    <div>
-                      <h4 className="text-sm font-bold text-foreground">
-                        Security
-                      </h4>
-                      <p className="text-xs text-muted">
-                        Face ID, 2FA, Passwords
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <span className="hidden rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400 sm:inline-block">
-                      2FA Enabled
-                    </span>
-                    <ChevronRight className="size-4 text-muted" />
-                  </div>
-                </div>
-
-                {/* Notifications Item */}
-                <div className="flex items-center justify-between p-4.5 transition hover:bg-surface/50">
-                  <div className="flex items-center gap-3.5">
-                    <div className="grid size-11 place-items-center rounded-xl bg-cyan-500/10 text-cyan-600 dark:text-cyan-400">
-                      <Bell className="size-5" />
-                    </div>
-                    <div>
-                      <h4 className="text-sm font-bold text-foreground">
-                        Notifications
-                      </h4>
-                      <p className="text-xs text-muted">
-                        Reminders, Appointments, Alerts
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <span className="hidden rounded-full bg-accent px-2.5 py-1 text-xs font-semibold text-accent-foreground sm:inline-block">
-                      Push & Email
-                    </span>
-                    <ChevronRight className="size-4 text-muted" />
-                  </div>
-                </div>
-
-                {/* Linked Healthcare Apps Item */}
-                <div className="flex items-center justify-between p-4.5 transition hover:bg-surface/50">
-                  <div className="flex items-center gap-3.5">
-                    <div className="grid size-11 place-items-center rounded-xl bg-cyan-500/10 text-cyan-600 dark:text-cyan-400">
-                      <Link2 className="size-5" />
-                    </div>
-                    <div>
-                      <h4 className="text-sm font-bold text-foreground">
-                        Linked Healthcare Apps
-                      </h4>
-                      <p className="text-xs text-muted">
-                        Apple Health, Fitbit, MyFitnessPal
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <span className="hidden rounded-full bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary sm:inline-block">
-                      2 Connected
-                    </span>
-                    <ChevronRight className="size-4 text-muted" />
-                  </div>
-                </div>
-              </div>
+              )}
             </div>
-
-            {/* 3. ACTIVE INTEGRATIONS SECTION */}
-            <div className="flex flex-col gap-3">
-              <div className="flex items-center justify-between">
+            {/* 3. POSTS SECTION */}
+            <div id="posts" className="flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-3">
                 <div>
-                  <h3 className="text-xs font-bold tracking-widest text-muted uppercase">
-                    ACTIVE INTEGRATIONS
+                  <h3 className="text-xs font-bold uppercase tracking-widest text-muted">
+                    Posts
                   </h3>
                   <p className="text-xs text-muted">
-                    Real-time telemetry and biometrics streaming into Vitality
+                    Share an update with the Vitality community.
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => showToast("Opening device pairing wizard…")}
-                  className="flex items-center gap-1 text-xs font-bold text-primary hover:underline"
+                  onClick={() => setShowArchivedPosts((visible) => !visible)}
+                  aria-expanded={showArchivedPosts}
+                  className="shrink-0 rounded-full border border-border px-3 py-2 text-xs font-semibold text-foreground transition hover:bg-accent"
                 >
-                  <Plus className="size-3.5" />
-                  Link Device
+                  {showArchivedPosts ? "Hide archive" : "View archive"}
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                {integrations.map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <div
-                      key={item.id}
-                      className={`flex flex-col justify-between p-5 ${GLASS_CARD}`}
-                    >
-                      <div className="flex items-start justify-between">
-                        <div className="flex items-center gap-3">
-                          <div
-                            className={`grid size-12 place-items-center rounded-2xl border ${item.color} shadow-sm`}
-                          >
-                            <Icon className="size-6" />
-                          </div>
-                          <div>
-                            <h4 className="text-base font-bold text-foreground">
-                              {item.name}
-                            </h4>
-                            <p className="text-xs text-muted">
-                              {item.provider}
-                            </p>
-                          </div>
-                        </div>
-
-                        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-1 text-xs font-bold text-emerald-600 dark:text-emerald-400">
-                          <span className="size-1.5 animate-pulse rounded-full bg-emerald-500" />
-                          SYNCED
-                        </span>
-                      </div>
-
-                      <p className="mt-3.5 text-xs text-muted leading-relaxed">
-                        {item.metrics}
-                      </p>
-
-                      <div className="mt-4 flex items-center justify-between border-t border-border/60 pt-3 text-xs">
-                        <span className="text-muted">
-                          Last sync: {item.lastSync}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={handleManualSync}
-                          className="font-semibold text-primary transition hover:underline"
-                        >
-                          Sync Now
-                        </button>
-                      </div>
+              <form
+                onSubmit={handleCreatePost}
+                className={`${GLASS_CARD} flex flex-col gap-3 p-4`}
+              >
+                <textarea
+                  value={postText}
+                  onChange={(e) => setPostText(e.target.value)}
+                  maxLength={500}
+                  rows={3}
+                  placeholder="What would you like to share?"
+                  className="w-full resize-none rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary"
+                />
+                {postMedia && (
+                  <div className="flex items-center justify-between gap-2 rounded-lg bg-primary/5 px-3 py-2 text-xs">
+                    <span className="truncate text-muted">
+                      {postMedia.name}
+                    </span>
+                    <div className="flex shrink-0 items-center gap-2">
+                      {postMediaProgress > 0 && postMediaProgress < 100 && (
+                        <span>{postMediaProgress}%</span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPostMedia(null);
+                          setPostMediaProgress(0);
+                        }}
+                        aria-label="Remove attached media"
+                        className="rounded p-0.5 text-muted hover:bg-accent hover:text-foreground"
+                      >
+                        <X className="size-3.5" />
+                      </button>
                     </div>
-                  );
-                })}
+                  </div>
+                )}
+                <div className="flex items-center justify-between">
+                  <label className="cursor-pointer rounded-lg border border-border px-3 py-2 text-xs font-semibold text-foreground hover:bg-accent">
+                    Add photo or video
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm"
+                      className="hidden"
+                      onChange={(e) =>
+                        setPostMedia(e.target.files?.[0] ?? null)
+                      }
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={postingPost || (!postText.trim() && !postMedia)}
+                    className="rounded-full bg-primary px-5 py-2 text-xs font-bold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {postingPost
+                      ? postMedia?.type.startsWith("video/")
+                        ? "Uploading video…"
+                        : "Publishing…"
+                      : "Publish"}
+                  </button>
+                </div>
+              </form>
+
+              {postsLoading ? (
+                <p className="text-sm text-muted">Loading posts…</p>
+              ) : posts.length === 0 ? (
+                <div
+                  className={`${GLASS_CARD} p-5 text-center text-sm text-muted`}
+                >
+                  No posts yet.
+                </div>
+              ) : (
+                <div className="flex flex-col gap-3">
+                  {posts.map((post) => (
+                    <Post
+                      key={post.id}
+                      post={post}
+                      currentUid={user?.uid}
+                      onDelete={handleDeletePost}
+                      onEdit={handleEditPost}
+                      onArchive={handleArchivePost}
+                      onEngagementChange={(updatedPost, engagement) =>
+                        setPosts((current) =>
+                          current.map((item) =>
+                            item.id === updatedPost.id
+                              ? { ...item, engagement }
+                              : item,
+                          ),
+                        )
+                      }
+                    />
+                  ))}
+                </div>
+              )}
+              {showArchivedPosts && (
+                <div className="flex flex-col gap-3">
+                  <h4 className="text-xs font-bold uppercase tracking-widest text-muted">
+                    Archived posts
+                  </h4>
+                  {archivedPostsLoading ? (
+                    <p className="text-sm text-muted">
+                      Loading archived posts…
+                    </p>
+                  ) : archivedPosts.length === 0 ? (
+                    <div
+                      className={`${GLASS_CARD} p-5 text-center text-sm text-muted`}
+                    >
+                      No archived posts.
+                    </div>
+                  ) : (
+                    archivedPosts.map((post) => (
+                      <Post
+                        key={post.id}
+                        post={post}
+                        currentUid={user?.uid}
+                        isArchived
+                        onDelete={handleDeletePost}
+                        onEdit={handleEditPost}
+                        onArchive={handleArchivePost}
+                      />
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* 4. HEALTH DEVICE CONNECTIONS */}
+            <div className="flex flex-col gap-3">
+              <div className={`${GLASS_CARD} p-5`}>
+                <h3 className="text-sm font-bold text-foreground">
+                  Health device connections
+                </h3>
+                <p className="mt-1 text-xs leading-5 text-muted">
+                  Automatic syncing with Apple Health and Fitbit is not
+                  available yet. Measurements entered above are saved to your
+                  Vitality profile.
+                </p>
               </div>
             </div>
           </div>
@@ -2172,28 +1684,41 @@ export default function ProfileView() {
 
       {/* ================= EDIT VITALS MODAL ================= */}
       {isEditVitalsOpen && (
-        <div onClick={() => setIsEditVitalsOpen(false)} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <button
+            type="button"
+            aria-label="Close dialog"
+            onClick={() => setIsEditVitalsOpen(false)}
+            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+          />
           <div
             role="dialog"
             aria-modal="true"
-            aria-labelledby="edit-profile-title"
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-2xl border border-border bg-surface p-6 shadow-2xl max-h-[90vh] overflow-y-auto"
+            aria-labelledby="edit-vitals-title"
+            className="relative z-10 max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-border bg-surface p-6 shadow-2xl"
           >
-            <EditVitals setIsEditVitalsOpen={setIsEditVitalsOpen} />
+            <EditVitals
+              setIsEditVitalsOpen={setIsEditVitalsOpen}
+              showToast={showToast}
+            />
           </div>
         </div>
       )}
 
       {/* ================= EDIT EMERGENCY CONTACT MODAL ================= */}
       {isEditEmergencyOpen && (
-        <div onClick={() => setIsEditEmergencyOpen(false)} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <button
+            type="button"
+            aria-label="Close dialog"
+            onClick={() => setIsEditEmergencyOpen(false)}
+            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+          />
           <div
             role="dialog"
             aria-modal="true"
-            aria-labelledby="edit-profile-title"
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-2xl border border-border bg-surface p-6 shadow-2xl max-h-[90vh] overflow-y-auto"
+            aria-labelledby="edit-emergency-title"
+            className="relative z-10 max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-border bg-surface p-6 shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-border/60 pb-3">
               <h3
@@ -2324,9 +1849,9 @@ export default function ProfileView() {
                 <button
                   type="submit"
                   disabled={savingEmergency}
-                  className="rounded-xl bg-primary px-5 py-2 text-xs font-bold text-white transition hover:opacity-90 disabled:opacity-50"
+                  className="rounded-xl bg-primary px-5 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
                 >
-                  {savingEmergency ? "Saving to RTDB…" : "Save Contact"}
+                  {savingEmergency ? "Saving…" : "Save Contact"}
                 </button>
               </div>
             </form>
@@ -2336,79 +1861,114 @@ export default function ProfileView() {
 
       {/* ================= EDIT PROFILE INFO MODAL ================= */}
       {isEditProfileOpen && (
-        <div onClick={() => setIsEditProfileOpen(false)} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <button
+            type="button"
+            aria-label="Close dialog"
+            onClick={() => setIsEditProfileOpen(false)}
+            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+          />
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="edit-profile-title"
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-2xl border border-border bg-surface p-6 shadow-2xl max-h-[90vh] overflow-y-auto"
+            className="relative z-10 max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-border bg-surface p-6 shadow-2xl"
           >
-            <EditProfileForm setIsEditProfileOpen={setIsEditProfileOpen} isEditProfileOpen={isEditProfileOpen} />
-
+            <div className="mb-4 flex items-center justify-between border-b border-border/60 pb-3">
+              <h2 id="edit-profile-title" className="text-lg font-bold text-foreground">
+                Edit Profile
+              </h2>
+              <button
+                type="button"
+                onClick={() => setIsEditProfileOpen(false)}
+                aria-label="Close edit profile"
+                className="rounded-lg p-1 text-muted hover:bg-accent hover:text-foreground"
+              >
+                <X className="size-5" />
+              </button>
+            </div>
+            <EditProfileForm
+              setIsEditProfileOpen={setIsEditProfileOpen}
+              isEditProfileOpen={isEditProfileOpen}
+            />
           </div>
         </div>
       )}
 
       {/* ================= EDIT PROFILE INFO MODAL ================= */}
       {followingDialog && (
-        <div onClick={() => setFollowingDialog(false)} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <button
+            type="button"
+            aria-label="Close dialog"
+            onClick={() => setFollowingDialog(false)}
+            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+          />
           <div
             role="dialog"
             aria-modal="true"
-            aria-labelledby="followers-title"
-            onClick={(e) => e.stopPropagation()}
-            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-border bg-surface p-6 shadow-2xl"
+            aria-labelledby="following-title"
+            className="relative z-10 max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-border bg-surface p-6 shadow-2xl"
           >
-            <h2 id="followers-title">
-              Following
-            </h2>
+            <div className="mb-3 flex items-center justify-between border-b border-border/60 pb-3">
+              <h2 id="following-title" className="text-lg font-bold text-foreground">
+                Following
+              </h2>
+              <button
+                type="button"
+                onClick={() => setFollowingDialog(false)}
+                aria-label="Close following list"
+                className="rounded-lg p-1 text-muted hover:bg-accent hover:text-foreground"
+              >
+                <X className="size-5" />
+              </button>
+            </div>
 
             {followersLoading ? (
-              <p className="py-6 text-center text-sm text-muted-foreground">
+              <p className="py-6 text-center text-sm text-muted">
                 Loading...
               </p>
             ) : followersData.length === 0 ? (
-              <p className="py-6 text-center text-sm text-muted-foreground">
+              <p className="py-6 text-center text-sm text-muted">
                 No following yet.
               </p>
             ) : (
               <div className="divide-y divide-border">
                 {followersData.map((person) => (
-                  <div
+                  <Link
                     key={person.uid}
-                    className="flex items-center gap-3 py-4"
+                    href={`/profile/${encodeURIComponent(person.username || person.uid)}`}
+                    onClick={() => setFollowingDialog(false)}
+                    className="flex items-center gap-3 py-3 transition hover:bg-accent/40 rounded-lg px-2"
                   >
                     {/* Profile Image */}
-                    <img
-                      src={person.photoURL || "/default-avatar.png"}
-                      alt={person.name || "User"}
-                      className="h-12 w-12 shrink-0 rounded-full object-cover"
-                    />
+                    {person.photoURL ? (
+                      <Image
+                        src={person.photoURL}
+                        alt={person.name || "User"}
+                        width={48}
+                        height={48}
+                        unoptimized
+                        className="h-11 w-11 shrink-0 rounded-full object-cover"
+                      />
+                    ) : (
+                      <div className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-primary/15 text-base font-bold text-primary">
+                        {person.name?.[0]?.toUpperCase() || "V"}
+                      </div>
+                    )}
 
                     {/* User Info */}
                     <div className="min-w-0 flex-1">
-                      {/* Name + Username */}
-                      <div className="flex items-center gap-2">
-                        <p className="truncate font-semibold text-foreground">
-                          {person.name || "Unknown User"}
-                        </p>
-
-                        {person.username && (
-                          <span className="truncate text-sm text-muted-foreground">
-                            @{person.username}
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Email */}
-                      {person.email && (
-                        <p className="truncate text-sm text-muted-foreground">
-                          {person.email}
+                      <p className="truncate text-sm font-semibold text-foreground">
+                        {person.name || "Vitality Member"}
+                      </p>
+                      {person.username && (
+                        <p className="truncate text-xs text-muted">
+                          @{person.username}
                         </p>
                       )}
                     </div>
-                  </div>
+                  </Link>
                 ))}
               </div>
             )}
@@ -2416,68 +1976,80 @@ export default function ProfileView() {
         </div>
       )}
 
-      {/* ================= EDIT PROFILE INFO MODAL ================= */}
+      {/* ================= FOLLOWERS MODAL ================= */}
       {followersDialog && (
-        <div
-          onClick={() => setFollowersDialog(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
-        >
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <button
+            type="button"
+            aria-label="Close dialog"
+            onClick={() => setFollowersDialog(false)}
+            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+          />
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="followers-title"
-            onClick={(e) => e.stopPropagation()}
-            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-border bg-surface p-6 shadow-2xl"
+            className="relative z-10 max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-border bg-surface p-6 shadow-2xl"
           >
-            <h2 id="followers-title">
-              Followers
-            </h2>
+            <div className="mb-3 flex items-center justify-between border-b border-border/60 pb-3">
+              <h2 id="followers-title" className="text-lg font-bold text-foreground">
+                Followers
+              </h2>
+              <button
+                type="button"
+                onClick={() => setFollowersDialog(false)}
+                aria-label="Close followers list"
+                className="rounded-lg p-1 text-muted hover:bg-accent hover:text-foreground"
+              >
+                <X className="size-5" />
+              </button>
+            </div>
 
             {followersLoading ? (
-              <p className="py-6 text-center text-sm text-muted-foreground">
+              <p className="py-6 text-center text-sm text-muted">
                 Loading...
               </p>
             ) : followersData.length === 0 ? (
-              <p className="py-6 text-center text-sm text-muted-foreground">
+              <p className="py-6 text-center text-sm text-muted">
                 No followers yet.
               </p>
             ) : (
               <div className="divide-y divide-border">
                 {followersData.map((person) => (
-                  <div
+                  <Link
                     key={person.uid}
-                    className="flex items-center gap-3 py-4"
+                    href={`/profile/${encodeURIComponent(person.username || person.uid)}`}
+                    onClick={() => setFollowersDialog(false)}
+                    className="flex items-center gap-3 py-3 transition hover:bg-accent/40 rounded-lg px-2"
                   >
                     {/* Profile Image */}
-                    <img
-                      src={person.photoURL || "/default-avatar.png"}
-                      alt={person.name || "User"}
-                      className="h-12 w-12 shrink-0 rounded-full object-cover"
-                    />
+                    {person.photoURL ? (
+                      <Image
+                        src={person.photoURL}
+                        alt=""
+                        width={48}
+                        height={48}
+                        unoptimized
+                        className="h-11 w-11 shrink-0 rounded-full object-cover"
+                      />
+                    ) : (
+                      <div className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-primary/15 text-base font-bold text-primary">
+                        {person.name?.[0]?.toUpperCase() || "V"}
+                      </div>
+                    )}
 
                     {/* User Info */}
                     <div className="min-w-0 flex-1">
-                      {/* Name + Username */}
-                      <div className="flex items-center gap-2">
-                        <p className="truncate font-semibold text-foreground">
-                          {person.name || "Unknown User"}
-                        </p>
-
-                        {person.username && (
-                          <span className="truncate text-sm text-muted-foreground">
-                            @{person.username}
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Email */}
-                      {person.email && (
-                        <p className="truncate text-sm text-muted-foreground">
-                          {person.email}
+                      <p className="truncate text-sm font-semibold text-foreground">
+                        {person.name || "Vitality Member"}
+                      </p>
+                      {person.username && (
+                        <p className="truncate text-xs text-muted">
+                          @{person.username}
                         </p>
                       )}
                     </div>
-                  </div>
+                  </Link>
                 ))}
               </div>
             )}
@@ -2487,13 +2059,18 @@ export default function ProfileView() {
 
       {/* ================= ADD FAMILY MEMBER MODAL ================= */}
       {isAddFamilyOpen && (
-        <div onClick={() => setIsAddFamilyOpen(false)} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <button
+            type="button"
+            aria-label="Close dialog"
+            onClick={() => setIsAddFamilyOpen(false)}
+            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+          />
           <div
             role="dialog"
             aria-modal="true"
-            aria-labelledby="edit-profile-title"
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-2xl border border-border bg-surface p-6 shadow-2xl max-h-[90vh] overflow-y-auto"
+            aria-labelledby="add-family-title"
+            className="relative z-10 max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-border bg-surface p-6 shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-border/60 pb-3">
               <div className="flex items-center gap-2">
@@ -2521,8 +2098,8 @@ export default function ProfileView() {
               className="mt-4 flex flex-col gap-4"
             >
               <p className="text-xs text-muted leading-relaxed">
-                Enter the username of your family member. A reciprocal
-                relationship will be created automatically in Realtime Database.
+                Search for a family member by name or username and select your
+                relationship.
               </p>
 
               {familyError && (
@@ -2539,26 +2116,29 @@ export default function ProfileView() {
                 >
                   Family Member Username *
                 </label>
-                <div className="relative flex items-center">
-                  <span className="absolute left-3.5 text-sm text-muted font-semibold">
-                    @
-                  </span>
-                  <UserSearchBox onSelect={(user) => setSelected([...selected, { user }])} />
-
-
+                <div className="relative">
+                  <UserSearchBox
+                    onSelect={(foundUser) =>
+                      setSelected((prev) =>
+                        prev.some((item) => item.user.uid === foundUser.uid)
+                          ? prev
+                          : [...prev, { user: foundUser }],
+                      )
+                    }
+                  />
                 </div>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {selected.length > 0 && (
                     <div className="w-full mt-3 flex flex-col gap-2">
                       {selected.map((item) => {
                         const relation =
-                          familyType.find((relation) => relation.uid === item.user.uid)?.type || "";
-                        console.log(familyType);
-
+                          familyType.find(
+                            (relation) => relation.uid === item.user.uid,
+                          )?.type || "";
                         return (
                           <div
                             key={item.user.uid}
-                            className="flex w-full items-center gap-3 rounded-xl border border-border bg-primary/5 p-3"
+                            className="flex w-full flex-wrap items-center gap-3 rounded-xl border border-border bg-primary/5 p-3 sm:flex-nowrap"
                           >
                             {/* Avatar */}
                             {item.user.photoURL ? (
@@ -2597,18 +2177,22 @@ export default function ProfileView() {
 
                                   setFamilyType((previous) => {
                                     const exists = previous.some(
-                                      (relation) => relation.uid === item.user.uid
+                                      (relation) =>
+                                        relation.uid === item.user.uid,
                                     );
 
                                     if (exists) {
                                       return previous.map((relation) =>
                                         relation.uid === item.user.uid
                                           ? { ...relation, type }
-                                          : relation
+                                          : relation,
                                       );
                                     }
 
-                                    return [...previous, { uid: item.user.uid, type }];
+                                    return [
+                                      ...previous,
+                                      { uid: item.user.uid, type },
+                                    ];
                                   });
                                 }}
                                 className="h-10 w-full appearance-none rounded-xl border border-border bg-background px-3 pr-10 text-sm font-medium text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15"
@@ -2622,9 +2206,7 @@ export default function ProfileView() {
                                 <option value="grandchild">Grandchild</option>
                               </select>
 
-                              <ChevronDown
-                                className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-                              />
+                              <ChevronDown className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                             </div>
 
                             {/* Remove */}
@@ -2632,15 +2214,17 @@ export default function ProfileView() {
                               type="button"
                               onClick={() => {
                                 setSelected((previous) =>
-                                  previous.filter((selectedItem) =>
-                                    selectedItem.user.uid !== item.user.uid
-                                  )
+                                  previous.filter(
+                                    (selectedItem) =>
+                                      selectedItem.user.uid !== item.user.uid,
+                                  ),
                                 );
 
                                 setFamilyType((previous) =>
                                   previous.filter(
-                                    (relation) => relation.uid !== item.user.uid
-                                  )
+                                    (relation) =>
+                                      relation.uid !== item.user.uid,
+                                  ),
                                 );
                               }}
                               className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground transition hover:bg-red-500/10 hover:text-red-500"
@@ -2654,10 +2238,7 @@ export default function ProfileView() {
                     </div>
                   )}
                 </div>
-
               </div>
-
-
 
               <div className="mt-2 flex justify-end gap-2.5 border-t border-border/60 pt-4">
                 <button
@@ -2669,8 +2250,8 @@ export default function ProfileView() {
                 </button>
                 <button
                   type="submit"
-                  disabled={!selected.length > 0}
-                  className="rounded-xl cursor-pointer bg-primary px-5 py-2 text-xs font-bold text-white transition hover:opacity-90 disabled:opacity-50"
+                  disabled={addingFamily || selected.length === 0}
+                  className="rounded-xl cursor-pointer bg-primary px-5 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
                 >
                   {addingFamily ? "Linking…" : "Link Member"}
                 </button>
@@ -2682,13 +2263,18 @@ export default function ProfileView() {
 
       {/* ================= SHARE PROFILE MODAL ================= */}
       {isShareModalOpen && (
-        <div onClick={() => setIsShareModalOpen(false)} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <button
+            type="button"
+            aria-label="Close dialog"
+            onClick={() => setIsShareModalOpen(false)}
+            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+          />
           <div
             role="dialog"
             aria-modal="true"
-            aria-labelledby="edit-profile-title"
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-2xl border border-border bg-surface p-6 shadow-2xl max-h-[90vh] overflow-y-auto"
+            aria-labelledby="share-modal-title"
+            className="relative z-10 max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-border bg-surface p-6 shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-border/60 pb-3">
               <div className="flex items-center gap-2">
@@ -2714,9 +2300,7 @@ export default function ProfileView() {
 
             <div className="mt-4 flex flex-col gap-4">
               <p className="text-xs leading-relaxed text-muted">
-                Anyone with this link can view your profile on Vitality —
-                whether they have signed up or not. The page is SEO-optimized
-                and verified with live data.
+                Anyone with this link can view your public profile on Vitality.
               </p>
 
               {/* Link Box */}
@@ -2736,7 +2320,7 @@ export default function ProfileView() {
                   type="button"
                   onClick={handleCopyPublicLink}
                   aria-label="Copy public profile link"
-                  className="flex shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-xs font-bold text-white transition hover:opacity-90 active:scale-95"
+                  className="flex shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 active:scale-95"
                 >
                   {copiedLink ? (
                     <>
@@ -2774,13 +2358,11 @@ export default function ProfileView() {
                       const fullUrl = `${window.location.origin}${publicProfilePath}`;
                       navigator
                         .share({
-                          title: isDoctor
-                            ? `Dr. ${profile.name}'s Medical Profile | Vitality`
-                            : `${profile.name}'s Health Profile | Vitality`,
+                          title: `${profile.name}'s Vitality Profile`,
                           text: `View ${profile.name}'s verified profile on Vitality Health:`,
                           url: fullUrl,
                         })
-                        .catch(() => { });
+                        .catch(() => {});
                     }}
                     className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-4 py-2.5 text-xs font-bold text-primary transition hover:bg-primary hover:text-white sm:w-auto"
                   >
@@ -2794,285 +2376,20 @@ export default function ProfileView() {
         </div>
       )}
 
-      {/* ================= EDIT CREDENTIALS MODAL (DOCTOR ONLY) ================= */}
-      {isEditCredentialsOpen && (
-        <div onClick={() => setIsEditCredentialsOpen(false)} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="edit-profile-title"
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-2xl border border-border bg-surface p-6 shadow-2xl max-h-[90vh] overflow-y-auto"
-          >
-            <div className="flex items-center justify-between border-b border-border/60 pb-3">
-              <div className="flex items-center gap-2">
-                <div className="grid size-8 place-items-center rounded-lg bg-primary/10 text-primary">
-                  <Award className="size-4" aria-hidden="true" />
-                </div>
-                <h3
-                  id="cred-modal-title"
-                  className="text-base font-bold text-foreground"
-                >
-                  {hasDoctorCredentials
-                    ? "Edit Professional Credentials"
-                    : "Enter Professional Verification"}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsEditCredentialsOpen(false)}
-                aria-label="Close credentials dialog"
-                className="rounded-lg p-1 text-muted hover:bg-accent hover:text-foreground"
-              >
-                <X className="size-5" aria-hidden="true" />
-              </button>
-            </div>
-
-            <form
-              onSubmit={handleSaveCredentials}
-              className="mt-4 flex flex-col gap-4 max-h-[80vh] overflow-y-auto pr-1"
-            >
-              {formError && (
-                <div className="flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-400">
-                  <AlertCircle className="size-4 shrink-0" />
-                  <span>{formError}</span>
-                </div>
-              )}
-
-              {/* ── Required License Section ─────────────────────────────────── */}
-              <div className="flex flex-col gap-3 rounded-xl border border-border p-4 bg-background/40">
-                <p className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
-                  <FileCheck className="size-4 text-primary" />
-                  Medical License (Required)
-                </p>
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div className="flex flex-col gap-1.5">
-                    <label
-                      htmlFor="cred-specialty"
-                      className="text-xs font-semibold text-muted uppercase"
-                    >
-                      Medical Specialty *
-                    </label>
-                    <input
-                      id="cred-specialty"
-                      type="text"
-                      required
-                      minLength={2}
-                      value={tempCredentials.specialty}
-                      onChange={(e) =>
-                        setTempCredentials({
-                          ...tempCredentials,
-                          specialty: e.target.value,
-                        })
-                      }
-                      placeholder="e.g. Cardiology"
-                      className="w-full rounded-xl border border-border bg-surface px-4 py-2.5 text-sm text-foreground outline-none transition focus:border-primary"
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <label
-                      htmlFor="cred-licnum"
-                      className="text-xs font-semibold text-muted uppercase"
-                    >
-                      License Number *
-                    </label>
-                    <input
-                      id="cred-licnum"
-                      type="text"
-                      required
-                      minLength={3}
-                      value={tempCredentials.licenseNumber}
-                      onChange={(e) =>
-                        setTempCredentials({
-                          ...tempCredentials,
-                          licenseNumber: e.target.value,
-                        })
-                      }
-                      placeholder="e.g. MD-984201"
-                      className="w-full rounded-xl border border-border bg-surface px-4 py-2.5 text-sm text-foreground outline-none transition focus:border-primary"
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <label
-                      htmlFor="cred-licissuer"
-                      className="text-xs font-semibold text-muted uppercase flex items-center gap-1"
-                    >
-                      <Building2 className="size-3.5 text-primary" />
-                      Issuing Institution *
-                    </label>
-                    <input
-                      id="cred-licissuer"
-                      type="text"
-                      required
-                      minLength={2}
-                      value={tempCredentials.licenseIssuer}
-                      onChange={(e) =>
-                        setTempCredentials({
-                          ...tempCredentials,
-                          licenseIssuer: e.target.value,
-                        })
-                      }
-                      placeholder="e.g. State Medical Board"
-                      className="w-full rounded-xl border border-border bg-surface px-4 py-2.5 text-sm text-foreground outline-none transition focus:border-primary"
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <label
-                      htmlFor="cred-licyear"
-                      className="text-xs font-semibold text-muted uppercase"
-                    >
-                      Issue Year *
-                    </label>
-                    <input
-                      id="cred-licyear"
-                      type="number"
-                      required
-                      min={1950}
-                      max={new Date().getFullYear()}
-                      value={tempCredentials.licenseYear}
-                      onChange={(e) =>
-                        setTempCredentials({
-                          ...tempCredentials,
-                          licenseYear: e.target.value,
-                        })
-                      }
-                      placeholder={String(new Date().getFullYear())}
-                      className="w-full rounded-xl border border-border bg-surface px-4 py-2.5 text-sm text-foreground outline-none transition focus:border-primary"
-                    />
-                  </div>
-                </div>
-
-                <FileDropZone
-                  label="License Document"
-                  required
-                  accept=".pdf,.jpg,.jpeg,.png"
-                  hint="PDF, JPG, or PNG — max 10 MB"
-                  currentFileName={tempCredentials.licenseDoc}
-                  file={tempLicenseFile}
-                  onFileChange={(f) => setTempLicenseFile(f)}
-                />
-              </div>
-
-              {/* ── Optional Degree Section ──────────────────────────────────── */}
-              <div className="flex flex-col gap-3 rounded-xl border border-border p-4 bg-background/40">
-                <p className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
-                  <GraduationCap className="size-4 text-indigo-500" />
-                  Medical Degree / Diploma (Optional)
-                </p>
-
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div className="flex flex-col gap-1.5">
-                    <label
-                      htmlFor="cred-degreetitle"
-                      className="text-xs font-semibold text-muted uppercase"
-                    >
-                      Degree Title
-                    </label>
-                    <input
-                      id="cred-degreetitle"
-                      type="text"
-                      value={tempCredentials.degreeTitle}
-                      onChange={(e) =>
-                        setTempCredentials({
-                          ...tempCredentials,
-                          degreeTitle: e.target.value,
-                        })
-                      }
-                      placeholder="e.g. Bachelor of Medicine & Surgery (MBBCh)"
-                      className="w-full rounded-xl border border-border bg-surface px-4 py-2.5 text-sm text-foreground outline-none transition focus:border-primary"
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <label
-                      htmlFor="cred-degreeissuer"
-                      className="text-xs font-semibold text-muted uppercase"
-                    >
-                      University / Institution
-                    </label>
-                    <input
-                      id="cred-degreeissuer"
-                      type="text"
-                      value={tempCredentials.degreeIssuer}
-                      onChange={(e) =>
-                        setTempCredentials({
-                          ...tempCredentials,
-                          degreeIssuer: e.target.value,
-                        })
-                      }
-                      placeholder="e.g. Cairo University"
-                      className="w-full rounded-xl border border-border bg-surface px-4 py-2.5 text-sm text-foreground outline-none transition focus:border-primary"
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1.5 sm:col-span-2">
-                    <label
-                      htmlFor="cred-degreeyear"
-                      className="text-xs font-semibold text-muted uppercase"
-                    >
-                      Graduation Year
-                    </label>
-                    <input
-                      id="cred-degreeyear"
-                      type="number"
-                      min={1950}
-                      max={new Date().getFullYear()}
-                      value={tempCredentials.degreeYear}
-                      onChange={(e) =>
-                        setTempCredentials({
-                          ...tempCredentials,
-                          degreeYear: e.target.value,
-                        })
-                      }
-                      placeholder="e.g. 2018"
-                      className="w-full rounded-xl border border-border bg-surface px-4 py-2.5 text-sm text-foreground outline-none transition focus:border-primary"
-                    />
-                  </div>
-                </div>
-
-                <FileDropZone
-                  label="Degree Document"
-                  accept=".pdf,.jpg,.jpeg,.png"
-                  hint="PDF, JPG, or PNG — max 10 MB"
-                  currentFileName={tempCredentials.degreeDoc}
-                  file={tempDegreeFile}
-                  onFileChange={(f) => setTempDegreeFile(f)}
-                />
-              </div>
-
-              <div className="mt-2 flex justify-end gap-2.5 border-t border-border/60 pt-4">
-                <button
-                  type="button"
-                  onClick={() => setIsEditCredentialsOpen(false)}
-                  className="rounded-xl border border-border px-4 py-2 text-xs font-semibold text-foreground hover:bg-accent"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingCredentials}
-                  className="rounded-xl bg-primary px-5 py-2 text-xs font-bold text-white transition hover:opacity-90 disabled:opacity-50"
-                >
-                  {savingCredentials
-                    ? "Saving to RTDB…"
-                    : hasDoctorCredentials
-                      ? "Save Credentials"
-                      : "Submit Verification"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
       {/* ================= SIGN OUT CONFIRMATION MODAL ================= */}
       {isSignOutModalOpen && (
-        <div onClick={() => setIsSignOutModalOpen(false)} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <button
+            type="button"
+            aria-label="Close dialog"
+            onClick={() => setIsSignOutModalOpen(false)}
+            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+          />
           <div
             role="dialog"
             aria-modal="true"
-            aria-labelledby="edit-profile-title"
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-2xl border border-border bg-surface p-6 shadow-2xl max-h-[90vh] overflow-y-auto"
+            aria-labelledby="signout-title"
+            className="relative z-10 max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-border bg-surface p-6 shadow-2xl"
           >
             <div className="mx-auto mb-3 grid size-12 place-items-center rounded-full bg-red-500/10 text-red-500">
               <LogOut className="size-6" />
@@ -3086,7 +2403,7 @@ export default function ProfileView() {
             </h3>
             <p className="mt-1 text-xs text-muted">
               You will need to sign back in to access your health records and
-              active integrations.
+              saved health measurements.
             </p>
 
             <div className="mt-6 flex justify-center gap-3">
@@ -3109,8 +2426,18 @@ export default function ProfileView() {
         </div>
       )}
 
+      <ConfirmDialog
+        open={Boolean(confirmDeletePostId)}
+        title="Delete post"
+        message="Delete this post permanently? This cannot be undone."
+        confirmLabel="Delete post"
+        busy={deletingPost}
+        onConfirm={executeDeletePost}
+        onCancel={() => setConfirmDeletePostId(null)}
+      />
+
       {/* Navigation (Left Sidebar on Desktop, Bottom Pill on Mobile) */}
       <BottomNav />
-    </div >
+    </div>
   );
 }

@@ -7,12 +7,19 @@ export const ok = (data, status = 200) =>
 export const fail = (status, code, message, extra = {}) =>
   NextResponse.json({ success: false, code, message, ...extra }, { status });
 
-export async function authenticate(request, { allowMissingProfile = false } = {}) {
+export async function authenticate(
+  request,
+  { allowMissingProfile = false } = {},
+) {
   const authorization = request.headers.get("authorization") ?? "";
   const match = /^Bearer\s+(\S+)$/i.exec(authorization);
   if (!match) {
     return {
-      error: fail(401, "UNAUTHORIZED", "A valid Firebase ID token is required."),
+      error: fail(
+        401,
+        "UNAUTHORIZED",
+        "A valid Firebase ID token is required.",
+      ),
     };
   }
 
@@ -21,7 +28,11 @@ export async function authenticate(request, { allowMissingProfile = false } = {}
     decoded = await adminAuth.verifyIdToken(match[1], true);
   } catch {
     return {
-      error: fail(401, "INVALID_TOKEN", "Your authentication token is invalid or expired."),
+      error: fail(
+        401,
+        "INVALID_TOKEN",
+        "Your authentication token is invalid or expired.",
+      ),
     };
   }
 
@@ -32,13 +43,21 @@ export async function authenticate(request, { allowMissingProfile = false } = {}
   } catch (error) {
     console.error("Authenticated user lookup failed:", error);
     return {
-      error: fail(503, "PROFILE_UNAVAILABLE", "We couldn't verify your account permissions."),
+      error: fail(
+        503,
+        "PROFILE_UNAVAILABLE",
+        "We couldn't verify your account permissions.",
+      ),
     };
   }
 
   if (!user && !allowMissingProfile) {
     return {
-      error: fail(403, "PROFILE_NOT_FOUND", "Your account profile was not found."),
+      error: fail(
+        403,
+        "PROFILE_NOT_FOUND",
+        "Your account profile was not found.",
+      ),
     };
   }
 
@@ -53,7 +72,19 @@ export async function authenticate(request, { allowMissingProfile = false } = {}
 export function requireRole(authenticated, role) {
   if (authenticated.error) return authenticated.error;
   if (authenticated.role !== role) {
-    return fail(403, "FORBIDDEN", "You don't have permission to perform this action.");
+    return fail(
+      403,
+      "FORBIDDEN",
+      "You don't have permission to perform this action.",
+    );
+  }
+  return null;
+}
+
+export function requireAdmin(authenticated) {
+  if (authenticated.error) return authenticated.error;
+  if (authenticated.decoded?.admin !== true) {
+    return fail(403, "ADMIN_REQUIRED", "Administrator access is required.");
   }
   return null;
 }

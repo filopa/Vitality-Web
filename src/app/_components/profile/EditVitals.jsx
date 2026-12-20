@@ -1,11 +1,10 @@
 "use client";
-import { useApp } from "@/lib/AppProvider";
-import { rtdb } from "@/lib/firebase";
-import { onValue, ref, update } from "firebase/database";
 import { AlertCircle, X } from "lucide-react";
-import { useState,useEffect } from "react";
+import { useEffect, useState } from "react";
+import { useApp } from "@/lib/AppProvider";
+import { authedFetch } from "@/lib/client/api";
 
-export function EditVitals({ setIsEditVitalsOpen }) {
+export function EditVitals({ setIsEditVitalsOpen, showToast }) {
   const { loading, userData, refreshUserData } = useApp();
   const [tempVitals, setTempVitals] = useState({
     height: "",
@@ -15,21 +14,25 @@ export function EditVitals({ setIsEditVitalsOpen }) {
   });
   const [formError, setFormError] = useState("");
   const [savingVitals, setSavingVitals] = useState(false);
-useEffect(()=>{
-  if(!userData) return;
-  const vitals = onValue(ref(rtdb, `records/${userData.uid}/vitals`), (snapshot) => {
-    const data = snapshot.val();
-    if (data) {
-      setTempVitals({
-        height: data.height || "",
-        weight: data.weight || "",
-        bloodType: data.bloodType || "O",
-        bloodRh: data.bloodRh || "POS",
-      });
-    }
-  });
-  return () => vitals(); // Cleanup the listener on unmount
-},[userData])
+
+  useEffect(() => {
+    const vitals = userData?.vitals;
+    if (!vitals) return;
+
+    const legacyBloodType = String(vitals.bloodType || "O").toUpperCase();
+    const legacyMatch = /^(A|B|AB|O)([+-])?$/.exec(legacyBloodType);
+    setTempVitals({
+      height: vitals.height ?? "",
+      weight: vitals.weight ?? "",
+      bloodType: legacyMatch?.[1] || "O",
+      bloodRh: legacyMatch?.[2]
+        ? legacyMatch[2] === "+"
+          ? "POS"
+          : "NEG"
+        : vitals.bloodRh || "POS",
+    });
+  }, [userData]);
+
   const handleSaveVitals = async (e) => {
     e.preventDefault();
     setFormError("");
@@ -42,14 +45,23 @@ useEffect(()=>{
           weight: Number(tempVitals.weight),
           bloodType: tempVitals.bloodType,
           bloodRh: tempVitals.bloodRh,
-          lastSynced: "Just now",
         },
       };
 
-      const refdb = ref(rtdb, `records/${userData.uid}/vitals`);
-      await update(refdb, payload.vitals);
+      const response = await authedFetch("/api/auth/user/profile", {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        throw new Error(
+          result.errors?.vitals || result.message || "Could not save vitals.",
+        );
+      }
+
+      await refreshUserData();
       setIsEditVitalsOpen(false);
-      showToast("Vitals saved to database!");
+      showToast("Vitals saved.");
     } catch (err) {
       setFormError(err.message || "Could not save vitals.");
     } finally {
@@ -85,10 +97,7 @@ useEffect(()=>{
         </div>
       )}
 
-      <form
-        onSubmit={handleSaveVitals}
-        className="mt-4 flex flex-col gap-4"
-      >
+      <form onSubmit={handleSaveVitals} className="mt-4 flex flex-col gap-4">
         {/* Height */}
         <div className="flex flex-col gap-1.5">
           <label
@@ -107,7 +116,7 @@ useEffect(()=>{
             onChange={(e) =>
               setTempVitals({
                 ...tempVitals,
-                height: Number(e.target.value),
+                height: e.target.value,
               })
             }
             required
@@ -134,7 +143,7 @@ useEffect(()=>{
             onChange={(e) =>
               setTempVitals({
                 ...tempVitals,
-                weight: Number(e.target.value),
+                weight: e.target.value,
               })
             }
             required
@@ -162,13 +171,11 @@ useEffect(()=>{
               }
               className="w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground outline-none transition focus:border-primary"
             >
-              {["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"].map(
-                (type) => (
-                  <option key={type} value={type}>
-                    {type}
-                  </option>
-                ),
-              )}
+              {["A", "B", "AB", "O"].map((type) => (
+                <option key={type} value={type}>
+                  {type}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -203,13 +210,12 @@ useEffect(()=>{
               Projected BMI:
             </span>
             <span className="font-bold text-primary">
-              {(
-                tempVitals.weight /
-                ((tempVitals.height / 100) * (tempVitals.height / 100))
-              ).toFixed(1) === "NaN" ? "Enter values" : (
-                tempVitals.weight /
-                ((tempVitals.height / 100) * (tempVitals.height / 100))
-              ).toFixed(1)}
+              {Number(tempVitals.height) > 0 && Number(tempVitals.weight) > 0
+                ? (
+                    Number(tempVitals.weight) /
+                    (Number(tempVitals.height) / 100) ** 2
+                  ).toFixed(1)
+                : "Enter values"}
             </span>
           </div>
         </div>
@@ -225,9 +231,9 @@ useEffect(()=>{
           <button
             type="submit"
             disabled={savingVitals}
-            className="rounded-xl bg-primary px-5 py-2 text-xs font-bold text-white transition hover:opacity-90 disabled:opacity-50"
+            className="rounded-xl bg-primary px-5 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
           >
-            {savingVitals ? "Saving to RTDB…" : "Save Changes"}
+            {savingVitals ? "Saving…" : "Save Changes"}
           </button>
         </div>
       </form>

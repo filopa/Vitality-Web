@@ -1,6 +1,7 @@
 import { getApp, getApps, initializeApp } from "firebase/app";
 import {
   browserLocalPersistence,
+  browserSessionPersistence,
   getAuth,
   setPersistence,
 } from "firebase/auth";
@@ -28,7 +29,22 @@ export const storage = getStorage(app);
 let persistencePromise;
 export function ensureFirebaseAuthPersistence() {
   if (!persistencePromise) {
-    persistencePromise = setPersistence(auth, browserLocalPersistence);
+    persistencePromise = setPersistence(auth, browserLocalPersistence).catch(
+      async (localError) => {
+        console.warn(
+          "Local Firebase Auth persistence is unavailable; trying session persistence.",
+          localError,
+        );
+        try {
+          await setPersistence(auth, browserSessionPersistence);
+        } catch (sessionError) {
+          console.error("Firebase Auth storage is unavailable:", sessionError);
+          throw new Error(
+            "Your browser is blocking sign-in storage. Allow website data for this site in your browser settings and try again.",
+          );
+        }
+      },
+    );
   }
   return persistencePromise;
 }

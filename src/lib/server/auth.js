@@ -28,7 +28,7 @@ async function verifyCookieToken(value) {
   try {
     return await adminAuth.verifySessionCookie(value, true);
   } catch {
-    return adminAuth.verifyIdToken(value);
+    return adminAuth.verifyIdToken(value, true);
   }
 }
 
@@ -39,12 +39,18 @@ async function verifyCookieToken(value) {
 export async function verifyRequestToken(request) {
   const bearer = readBearerToken(request);
   const cookie = bearer ? null : readCookieToken(request);
-  if (!bearer && !cookie) throw new AuthError("UNAUTHORIZED", "Please sign in.");
+  if (!bearer && !cookie)
+    throw new AuthError("UNAUTHORIZED", "Please sign in.");
 
   try {
-    const decoded = bearer ? await adminAuth.verifyIdToken(bearer) : await verifyCookieToken(cookie);
+    const decoded = bearer
+      ? await adminAuth.verifyIdToken(bearer, true)
+      : await verifyCookieToken(cookie);
     return { uid: decoded.uid, email: decoded.email ?? null, decoded };
   } catch {
-    throw new AuthError("INVALID_TOKEN", "Your session has expired. Please sign in again.");
+    throw new AuthError(
+      "INVALID_TOKEN",
+      "Your session has expired. Please sign in again.",
+    );
   }
 }

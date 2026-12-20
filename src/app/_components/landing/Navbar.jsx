@@ -30,12 +30,17 @@ export default function Navbar() {
           ))}
         </nav>
 
-        <div className="flex items-center gap-2">
-          <ThemeToggle />
+        <div className="flex shrink-0 items-center gap-2">
+          <div className="sm:hidden">
+            <ThemeToggle showLabel={false} />
+          </div>
+          <div className="hidden sm:block">
+            <ThemeToggle />
+          </div>
 
           <Link
             href={user ? "/home" : "/login"}
-            className="rounded-full bg-[#0b9ab8] px-5 py-2 text-xs font-semibold text-white hover:bg-[#08859f]"
+            className="whitespace-nowrap rounded-full bg-[#0b9ab8] px-4 py-2 text-xs font-semibold text-white hover:bg-[#08859f] sm:px-5"
           >
             {user ? "Get Started" : "Sign In"}
           </Link>

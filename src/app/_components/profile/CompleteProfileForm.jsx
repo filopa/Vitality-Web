@@ -31,6 +31,10 @@ export function CompleteProfileForm() {
   const [savedUsername, setSavedUsername] = useState("");
 
   const usernameRequestRef = useRef(0);
+  const nameRef = useRef("");
+  const birthdayRef = useRef("");
+  nameRef.current = values.name || "";
+  birthdayRef.current = values.birthday || "";
   const setValue = (name, value) =>
     setValues((prev) => ({ ...prev, [name]: value }));
   const onCountryChange = (country) => {
@@ -54,10 +58,7 @@ export function CompleteProfileForm() {
 
   const onChange = (name) => (e) => {
     setValue(name, e.target.value);
-
-    if (name === "username") {
-      setErrors((prev) => ({ ...prev, username: undefined }));
-    }
+    setErrors((prev) => (prev[name] ? { ...prev, [name]: undefined } : prev));
   };
 
   // Automatically check username availability with debounce.
@@ -106,8 +107,8 @@ export function CompleteProfileForm() {
           },
           body: JSON.stringify({
             username,
-            name: values.name || "",
-            birthDate: values.birthday || "",
+            name: nameRef.current,
+            birthDate: birthdayRef.current,
           }),
         });
 
@@ -134,7 +135,7 @@ export function CompleteProfileForm() {
     }, 500);
 
     return () => clearTimeout(timeout);
-  }, [values.username, values.name, values.birthday, savedUsername]);
+  }, [values.username, savedUsername]);
 
   // Prefill with whatever we already know (e.g. name from Google)
   useEffect(() => {
@@ -156,7 +157,12 @@ export function CompleteProfileForm() {
         });
       } catch (err) {
         if (cancelled) return;
-        if (err.message === "NOT_SIGNED_IN") return router.replace("/login");
+        if (
+          err.message === "NOT_SIGNED_IN" ||
+          err.message === "Please sign in to continue."
+        ) {
+          return router.replace("/login");
+        }
         setServerError("Couldn't load your profile. Please refresh the page.");
       }
       setLoading(false);
@@ -265,7 +271,7 @@ export function CompleteProfileForm() {
               }`}
             >
               <UserRound className="h-5 w-5" />
-              <span>User</span>
+              <span>Member</span>
             </button>
             <button
               type="button"
@@ -278,17 +284,23 @@ export function CompleteProfileForm() {
               }`}
             >
               <Stethoscope className="h-5 w-5" />
-              <span>Doctor</span>
+              <span>Request verification</span>
             </button>
           </div>
 
-          <input
-            type="hidden"
-            name="type"
-            value={values.requestedType}
-            onChange={onChange("requestedType")}
-            error={errors.requestedType}
-          />
+          <input type="hidden" name="type" value={values.requestedType} />
+          {errors.requestedType && (
+            <p role="alert" className="text-sm text-red-500">
+              {errors.requestedType}
+            </p>
+          )}
+          {values.requestedType === "doctor" && (
+            <p className="text-xs leading-5 text-muted">
+              Every account is a member. To receive a professional verification
+              badge, submit your license and identity documents for
+              administrator review.
+            </p>
+          )}
         </div>
         <div>
           <InputField

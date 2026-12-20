@@ -1,0 +1,11 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    // All file uploads have migrated to Backblaze B2 (public and private buckets)
+    // and Bunny Stream. Direct client access to Firebase Storage is disabled.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

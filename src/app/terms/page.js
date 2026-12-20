@@ -4,7 +4,7 @@ import LegalPage from "../_components/legal/LegalPage";
 
 export const metadata = pageMetadata({
   title: "Terms of Service",
-  description: "The terms that apply when you use Vitality, the healthcare community connecting doctors and patients.",
+  description: "The terms that apply when you use Vitality, a healthcare community for members and verified professionals.",
   path: "/terms",
 });
 

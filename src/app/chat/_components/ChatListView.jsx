@@ -1,10 +1,9 @@
 "use client";
 
 import {
-  BriefcaseMedical,
   MessageCirclePlus,
   Search,
-  SlidersHorizontal,
+  ShieldCheck,
   User,
 } from "lucide-react";
 import Image from "next/image";
@@ -44,7 +43,7 @@ function Avatar({ name, photo, online, size = "size-12" }) {
     .toUpperCase();
 
   return (
-    <div className={`relative shrink-0 overflow-hidden ${size}`}>
+    <div className={`relative shrink-0 overflow-hidden rounded-full ${size}`}>
       {photo ? (
         <Image
           src={photo}
@@ -83,9 +82,19 @@ function ConversationRow({ conv }) {
 
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between gap-2">
-          <p className="truncate text-sm font-semibold text-foreground">
-            {conv.peerName}
-          </p>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <p className="truncate text-sm font-semibold text-foreground">
+              {conv.peerName}
+            </p>
+            {conv.peerVerified && (
+              <ShieldCheck
+                size={15}
+                className="shrink-0 text-primary"
+                aria-label="Verified account"
+                title="Verified account"
+              />
+            )}
+          </div>
           {timeFormatted && (
             <span className="shrink-0 text-[11px] text-muted">
               {timeFormatted}
@@ -117,35 +126,8 @@ function ConversationRow({ conv }) {
   );
 }
 
-// ─── Tab button ───────────────────────────────────────────────────────────────
-function TabButton({ active, onClick, icon: Icon, label, count }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`flex flex-1 items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-semibold transition-colors ${
-        active
-          ? "bg-surface text-foreground shadow-sm"
-          : "text-muted hover:text-foreground"
-      }`}
-    >
-      <Icon size={16} />
-      {label}
-      {count > 0 && (
-        <span
-          className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-            active ? "bg-primary/15 text-primary" : "bg-border text-muted"
-          }`}
-        >
-          {count}
-        </span>
-      )}
-    </button>
-  );
-}
-
 // ─── Empty state ──────────────────────────────────────────────────────────────
-function EmptyState({ tab }) {
+function EmptyState() {
   return (
     <div className="flex flex-col items-center justify-center gap-5 py-20 text-center">
       <div className="relative">
@@ -157,7 +139,7 @@ function EmptyState({ tab }) {
           />
         </div>
         <div className="absolute -bottom-2 -right-2 grid size-12 place-items-center rounded-2xl bg-primary/20 shadow-md">
-          <BriefcaseMedical size={22} className="text-primary" />
+          <User size={22} className="text-primary" />
         </div>
       </div>
 
@@ -166,20 +148,8 @@ function EmptyState({ tab }) {
           No conversations yet.
         </h2>
         <p className="max-w-xs text-sm text-muted">
-          {tab === "doctors"
-            ? "Connect with a doctor or follow a specialist anytime for personalized care."
-            : "No patient conversations yet. Connected patients will appear here."}
+          Start a conversation with people in the Vitality community.
         </p>
-      </div>
-
-      <div className="flex gap-3">
-        <span className="flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-4 py-2 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-          <span className="size-2 rounded-full bg-emerald-500" />
-          Specialists Online
-        </span>
-        <span className="rounded-full border border-border px-4 py-2 text-xs font-semibold text-muted">
-          24/7 Support
-        </span>
       </div>
     </div>
   );
@@ -188,24 +158,26 @@ function EmptyState({ tab }) {
 // ─── Main component ───────────────────────────────────────────────────────────
 export default function ChatListView() {
   const { userData, loading: authLoading } = useApp();
-  const isDoctor = userData?.type === "doctor";
-
-  const [activeTab, setActiveTab] = useState(isDoctor ? "patients" : "doctors");
   const [searchQuery, setSearchQuery] = useState("");
   const [chats, setChats] = useState([]);
   const [loadingChats, setLoadingChats] = useState(true);
 
+  const currentUid = userData?.uid;
+
   // Fetch chats on mount and interval
   useEffect(() => {
     if (authLoading) return;
-    if (!userData) {
+    if (!currentUid) {
       setLoadingChats(false);
       return;
     }
 
     let isMounted = true;
+    let inFlight = false;
 
     async function loadChats() {
+      if (inFlight) return;
+      inFlight = true;
       try {
         const res = await authedFetch("/api/chat");
         if (res.ok) {
@@ -217,6 +189,7 @@ export default function ChatListView() {
       } catch (err) {
         console.error("Failed to load chats:", err);
       } finally {
+        inFlight = false;
         if (isMounted) setLoadingChats(false);
       }
     }
@@ -229,21 +202,13 @@ export default function ChatListView() {
       isMounted = false;
       clearInterval(interval);
     };
-  }, [authLoading, userData]);
+  }, [authLoading, currentUid]);
 
-  // Filter into doctors / patients based on active tab
-  const tabList = chats.filter((c) =>
-    activeTab === "doctors" ? c.peerType === "doctor" : c.peerType !== "doctor",
-  );
-
-  const filtered = tabList.filter(
+  const filtered = chats.filter(
     (c) =>
       c.peerName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
       c.lastMessage?.toLowerCase().includes(searchQuery.toLowerCase()),
   );
-
-  const doctorCount = chats.filter((c) => c.peerType === "doctor").length;
-  const patientCount = chats.filter((c) => c.peerType !== "doctor").length;
 
   const isLoading = authLoading || loadingChats;
 
@@ -278,32 +243,7 @@ export default function ChatListView() {
             placeholder="Search in conversations..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full rounded-2xl border border-border/60 bg-surface py-3 pl-10 pr-12 text-sm text-foreground placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-primary/40"
-          />
-          <button
-            type="button"
-            title="Filter"
-            className="absolute right-3 top-1/2 -translate-y-1/2 grid size-7 place-items-center rounded-lg bg-surface text-muted transition hover:bg-accent hover:text-foreground"
-          >
-            <SlidersHorizontal size={15} />
-          </button>
-        </div>
-
-        {/* Tab switcher */}
-        <div className="mb-5 flex items-center gap-1 rounded-2xl bg-accent/60 p-1">
-          <TabButton
-            active={activeTab === "patients"}
-            onClick={() => setActiveTab("patients")}
-            icon={User}
-            label="Patients"
-            count={patientCount}
-          />
-          <TabButton
-            active={activeTab === "doctors"}
-            onClick={() => setActiveTab("doctors")}
-            icon={BriefcaseMedical}
-            label="Doctors"
-            count={doctorCount}
+            className="w-full rounded-2xl border border-border/60 bg-surface py-3 pl-10 pr-4 text-sm text-foreground placeholder:text-muted focus:outline-none focus:ring-2 focus:ring-primary/40"
           />
         </div>
 
@@ -329,8 +269,17 @@ export default function ChatListView() {
               <ConversationRow key={conv.id} conv={conv} />
             ))}
           </div>
+        ) : searchQuery.trim() ? (
+          <div className="rounded-2xl border border-border/60 bg-surface p-10 text-center">
+            <p className="text-sm font-semibold text-foreground">
+              No matching conversations
+            </p>
+            <p className="mt-1 text-xs text-muted">
+              Try a different name or keyword.
+            </p>
+          </div>
         ) : (
-          <EmptyState tab={activeTab} />
+          <EmptyState />
         )}
       </main>
 

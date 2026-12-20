@@ -1,22 +1,17 @@
-import {
-  Calendar,
-  Clock,
-  MapPin,
-  ShieldCheck,
-  Sparkles,
-  Stethoscope,
-  User,
-  Users,
-} from "lucide-react";
-import Image from "next/image";
+import { Calendar, MapPin, ShieldCheck, User, Users } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
+import ProfileAvatar from "@/app/_components/profile/ProfileAvatar";
+import PublicDoctorAchievements from "@/app/_components/profile/PublicDoctorAchievements";
 import JsonLd from "@/app/_components/seo/JsonLd";
-import ThemeToggle from "@/app/theme-toggle";
+import { getApprovedDoctorAchievements } from "@/lib/server/doctor-achievements";
+import { getPublicProfilePosts } from "@/lib/server/public-posts";
 import { getPublicProfileByIdOrUsername } from "@/lib/server/public-profiles";
 import FollowActions from "./_components/FollowActions";
-
+import PublicProfileCallToAction from "./_components/PublicProfileCallToAction";
+import PublicProfileHeader from "./_components/PublicProfileHeader";
+import PublicProfilePosts from "./_components/PublicProfilePosts";
 export const instant = false;
 
 export async function generateMetadata({ params }) {
@@ -32,21 +27,10 @@ export async function generateMetadata({ params }) {
     };
   }
 
-  const isDoctor = user.type === "doctor" && user.verified === true;
-  const name =
-    isDoctor && !user.name.toLowerCase().startsWith("dr")
-      ? `Dr. ${user.name}`
-      : user.name;
-  const title = isDoctor
-    ? `${name} – ${user.specialty || "Medical Specialist"} | Vitality Network`
-    : `${name} (@${user.username || "patient"}) | Vitality Health`;
-  const description =
-    user.bio ||
-    (isDoctor
-      ? `${name} is a verified medical practitioner specializing in ${user.specialty || "healthcare"} on the Vitality Network.`
-      : `View ${name}'s public profile on Vitality.`);
-  const photo =
-    user.avatarURL;
+  const name = user.name;
+  const title = `${name} (@${user.username || "member"}) | Vitality Health`;
+  const description = user.bio || `View ${name}'s public profile on Vitality.`;
+  const photo = user.avatarURL;
 
   return {
     title: { absolute: title },
@@ -83,11 +67,12 @@ export default async function PublicProfilePage({ params }) {
     notFound();
   }
 
-  const isDoctor = user.type === "doctor" && user.verified === true;
-  const name =
-    isDoctor && !user.name.toLowerCase().startsWith("dr")
-      ? `Dr. ${user.name}`
-      : user.name;
+  const isVerifiedDoctor = user.type === "doctor" && user.verified === true;
+  const [{ posts, nextCursor }, achievements] = await Promise.all([
+    getPublicProfilePosts(user.uid, { profile: user }),
+    isVerifiedDoctor ? getApprovedDoctorAchievements(user.uid) : [],
+  ]);
+  const name = user.name;
 
   const photo = user.avatarURL;
 
@@ -99,132 +84,48 @@ export default async function PublicProfilePage({ params }) {
     : "Recently Joined";
 
   // Public JSON-LD structured data for SEO rich snippets
-  const jsonLdData = isDoctor
-    ? {
-        "@context": "https://schema.org",
-        "@type": "Physician",
-        name,
-        description:
-          user.bio ||
-          `Specialist in ${user.specialty || "General Medicine"} on the Vitality Network.`,
-        image: photo || undefined,
-        medicalSpecialty: user.specialty || "General Practice",
-        memberOf: {
-          "@type": "MedicalOrganization",
-          name: "Vitality Health Network",
-        },
-      }
-    : {
-        "@context": "https://schema.org",
-        "@type": "Person",
-        name,
-        description: user.bio || "Member of Vitality Health",
-        image: photo || undefined,
-      };
+  const jsonLdData = {
+    "@context": "https://schema.org",
+    "@type": "Person",
+    name,
+    description: user.bio || "Member of Vitality Health",
+    image: photo || undefined,
+  };
 
   return (
     <div className="min-h-dvh bg-background font-brand text-foreground antialiased">
       {/* Inject Structured Data for Google Search SEO */}
       <JsonLd data={jsonLdData} />
 
-      {/* Public Header */}
-      <header className="sticky top-0 z-30 border-b border-border/60 bg-background/80 shadow-[0_4px_20px_rgba(15,23,42,0.03)] backdrop-blur-md">
-        <div className="mx-auto flex w-full max-w-6xl items-center justify-between px-5 py-3.5 sm:px-8">
-          <Link href="/" className="flex items-center gap-2.5">
-            <div className="flex size-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
-              <Sparkles className="size-5" />
-            </div>
-            <span className="text-xl font-bold tracking-tight text-foreground">
-              Vitality
-            </span>
-          </Link>
-
-          <div className="flex items-center gap-3">
-            <ThemeToggle showLabel={false} />
-            <Link
-              href="/login"
-              className="text-xs font-semibold text-muted transition hover:text-foreground"
-            >
-              Sign In
-            </Link>
-            <Link
-              href="/signup"
-              className="rounded-full bg-primary px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:opacity-90"
-            >
-              Join Vitality
-            </Link>
-          </div>
-        </div>
-      </header>
+      <PublicProfileHeader />
 
       {/* Main Container */}
       <main className="mx-auto flex w-full max-w-5xl flex-col gap-8 px-4 pb-20 pt-8 sm:px-6">
-        {/* Profile Hero Card */}
-        <div className="overflow-hidden rounded-3xl border border-border/70 bg-surface shadow-[0_8px_30px_rgba(15,23,42,0.05)]">
-          {/* Cover Banner */}
-          <div
-            className={`relative h-40 w-full bg-gradient-to-r ${
-              isDoctor
-                ? "from-blue-600/30 via-primary/30 to-indigo-600/30"
-                : "from-cyan-500/25 via-primary/25 to-blue-600/25"
-            }`}
-          >
-            <div className="absolute right-5 top-5">
-              <span className="rounded-full bg-surface/90 px-3 py-1 text-xs font-bold text-primary shadow-sm backdrop-blur-md">
-                {isDoctor ? "Licensed Doctor" : "Verified Member"}
-              </span>
-            </div>
-          </div>
+        {/* Profile Header */}
+        <section className="border-b border-border/70 pb-8">
+          <div className="grid grid-cols-[96px_minmax(0,1fr)] items-start gap-x-5 gap-y-5 sm:grid-cols-[144px_minmax(0,1fr)] sm:gap-x-10">
+            {/* Avatar */}
+            <ProfileAvatar
+              src={photo}
+              name={name}
+              className="size-24 shrink-0 rounded-full border-2 border-border bg-surface shadow-sm sm:size-36"
+              sizes="(min-width: 640px) 144px, 96px"
+              preload
+              textClassName="text-3xl font-bold"
+            />
 
-          {/* Profile Identity Details */}
-          <div className="relative px-6 pb-8 pt-0 sm:px-10">
-            <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
-              {/* Avatar */}
-              <div className="relative -mt-16 sm:-mt-20 size-28 sm:size-32 shrink-0 overflow-hidden rounded-full border-4 border-surface bg-surface shadow-xl ring-4 ring-primary/20">
-                {photo ? (
-                  <Image
-                    src={photo}
-                    alt={name}
-                    fill
-                    sizes="128px"
-                    unoptimized
-                    priority
-                    className="object-cover"
-                  />
-                ) : (
-                  <div className="flex size-full items-center justify-center bg-primary/20 text-3xl font-bold text-primary">
-                    {name?.[0]?.toUpperCase() || <User className="size-10" />}
-                  </div>
-                )}
-              </div>
-
-              {/* Action Buttons */}
-              <FollowActions
-                targetUid={user.uid}
-                targetName={name}
-                isDoctor={isDoctor}
-              />
-            </div>
-
-            {/* User Meta Information */}
-            <div className="mt-5">
+            <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="text-2xl font-extrabold tracking-tight text-foreground sm:text-3xl">
+                <h1 className="text-xl font-extrabold tracking-tight text-foreground sm:text-3xl">
                   {name}
                 </h1>
-                {isDoctor ? (
-                  user.verified ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-bold text-emerald-600 dark:text-emerald-400">
-                      <ShieldCheck className="size-3.5" />
-                      Board Verified
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2.5 py-0.5 text-xs font-bold text-amber-600 dark:text-amber-400">
-                      <Clock className="size-3.5" />
-                      Verification in Progress
-                    </span>
-                  )
-                ) : null}
+                {isVerifiedDoctor && (
+                  <ShieldCheck
+                    className="size-5 text-primary"
+                    aria-label="Verified account"
+                    title="Verified account"
+                  />
+                )}
               </div>
 
               {user.username && (
@@ -233,14 +134,27 @@ export default async function PublicProfilePage({ params }) {
                 </p>
               )}
 
-              {/* Doctor Specialty or Patient Bio */}
-              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted">
-                {isDoctor && user.specialty && (
-                  <span className="flex items-center gap-1 text-foreground font-semibold">
-                    <Stethoscope className="size-3.5 text-primary" />
-                    Specialty: {user.specialty}
+              <div className="mt-3">
+                <FollowActions targetUid={user.uid} targetName={name} />
+              </div>
+
+              {/* Followers / Following stats */}
+              <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-bold text-foreground">
+                    {user.followersCount ?? 0}
                   </span>
-                )}
+                  <span className="text-muted">Followers</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="font-bold text-foreground">
+                    {user.followingCount ?? 0}
+                  </span>
+                  <span className="text-muted">Following</span>
+                </div>
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted">
                 {user.country && (
                   <span className="flex items-center gap-1">
                     <MapPin className="size-3.5 text-primary" />
@@ -258,25 +172,21 @@ export default async function PublicProfilePage({ params }) {
                   {user.bio}
                 </p>
               )}
-
-              {/* Followers / Following stats */}
-              <div className="mt-4 flex items-center gap-5 text-sm">
-                <div className="flex items-center gap-1.5">
-                  <span className="font-bold text-foreground">
-                    {user.followersCount ?? 0}
-                  </span>
-                  <span className="text-muted">Followers</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="font-bold text-foreground">
-                    {user.followingCount ?? 0}
-                  </span>
-                  <span className="text-muted">Following</span>
-                </div>
-              </div>
             </div>
           </div>
-        </div>
+        </section>
+
+        {isVerifiedDoctor && (
+          <PublicDoctorAchievements achievements={achievements} />
+        )}
+
+        <PublicProfilePosts
+          key={user.uid}
+          uid={user.uid}
+          name={name}
+          initialPosts={posts}
+          initialCursor={nextCursor}
+        />
 
         {/* Family Network Section (if public members exist) */}
         {user.family && Object.keys(user.family).length > 0 && (
@@ -353,33 +263,7 @@ export default async function PublicProfilePage({ params }) {
           </div>
         )}
 
-        {/* Public Footer Call To Action */}
-        <div className="mt-6 rounded-3xl border border-primary/20 bg-gradient-to-r from-primary/10 via-surface to-accent/20 p-8 text-center shadow-sm">
-          <h3 className="text-lg font-bold text-foreground sm:text-xl">
-            {isDoctor
-              ? `Schedule a Consultation with ${name}`
-              : "Connect with Medical Providers on Vitality"}
-          </h3>
-          <p className="mx-auto mt-2 max-w-md text-xs text-muted">
-            Vitality is a modern digital health network connecting patients with
-            board-certified physicians, live telemedicine, and synchronized
-            biometric monitoring.
-          </p>
-          <div className="mt-5 flex justify-center gap-3">
-            <Link
-              href="/signup"
-              className="rounded-full bg-primary px-6 py-2.5 text-xs font-bold text-white shadow-md transition hover:opacity-90"
-            >
-              Get Started for Free
-            </Link>
-            <Link
-              href="/"
-              className="rounded-full border border-border bg-surface px-5 py-2.5 text-xs font-semibold text-foreground transition hover:bg-accent"
-            >
-              Learn More
-            </Link>
-          </div>
-        </div>
+        <PublicProfileCallToAction />
       </main>
     </div>
   );

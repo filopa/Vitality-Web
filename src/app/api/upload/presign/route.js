@@ -1,6 +1,9 @@
+import { unstable_rethrow } from "next/navigation";
 import { NextResponse } from "next/server";
 import { AuthError, verifyRequestToken } from "@/lib/server/auth";
+import { BUNNY_UPLOAD_TTL_SECONDS, signTusUpload } from "@/lib/server/bunny";
 import { validateUploadRequest } from "@/lib/server/upload-policy";
+import { getOwnedVideoId } from "@/lib/server/upload-registry";
 import { createUpload } from "@/lib/server/uploads";
 
 const respond = (body, status = 200) =>
@@ -11,11 +14,12 @@ const respond = (body, status = 200) =>
     },
   });
 
-const fail = (status, code, message) => respond({ success: false, code, message }, status);
+const fail = (status, code, message) =>
+  respond({ success: false, code, message }, status);
 
 /**
  * POST /api/upload/presign
- * Body: { kind: "profile-photo" | "cover-photo" | "post-image" | "post-video", contentType, size }
+ * Body: { kind, contentType, size, videoId? }
  *   images → data: { provider: "b2",    method: "PUT", uploadUrl, headers, key, publicUrl, expiresIn }
  *   videos → data: { provider: "bunny", videoId, tus: { endpoint, headers }, expiresIn }
  * The browser uploads directly to the provider; this server never touches the file.
@@ -26,6 +30,7 @@ export async function POST(request) {
   try {
     session = await verifyRequestToken(request);
   } catch (error) {
+    unstable_rethrow(error);
     if (error instanceof AuthError) return fail(401, error.code, error.message);
     console.error("Token verification crashed:", error);
     return fail(500, "SERVER_ERROR", "Something went wrong. Please try again.");
@@ -40,19 +45,54 @@ export async function POST(request) {
   }
 
   const check = validateUploadRequest(body);
-  if (check.error) return fail(check.error.status, check.error.code, check.error.message);
+  if (check.error)
+    return fail(check.error.status, check.error.code, check.error.message);
 
   try {
-    const upload = await createUpload({
-      kind: check.kind,
-      rule: check.rule,
-      uid: session.uid,
-      contentType: check.contentType,
-      size: check.size,
+    let upload;
+    if (body.videoId !== undefined) {
+      if (
+        !["post-video", "chat-video"].includes(check.kind) ||
+        typeof body.videoId !== "string"
+      ) {
+        return fail(400, "INVALID_RESUME", "This upload cannot be resumed.");
+      }
+
+      const videoId = await getOwnedVideoId(body.videoId, session.uid);
+      if (!videoId) {
+        return fail(
+          403,
+          "UPLOAD_NOT_OWNED",
+          "That video upload is not owned by this account.",
+        );
+      }
+
+      upload = {
+        provider: "bunny",
+        videoId,
+        tus: signTusUpload(videoId),
+        expiresIn: BUNNY_UPLOAD_TTL_SECONDS,
+      };
+    } else {
+      upload = await createUpload({
+        kind: check.kind,
+        rule: check.rule,
+        uid: session.uid,
+        contentType: check.contentType,
+        size: check.size,
+      });
+    }
+
+    return respond({
+      success: true,
+      data: { kind: check.kind, maxSize: check.rule.maxSize, ...upload },
     });
-    return respond({ success: true, data: { kind: check.kind, maxSize: check.rule.maxSize, ...upload } });
   } catch (error) {
     console.error("Creating the upload failed:", error);
-    return fail(500, "PRESIGN_FAILED", "Couldn't prepare the upload. Please try again.");
+    return fail(
+      500,
+      "PRESIGN_FAILED",
+      "Couldn't prepare the upload. Please try again.",
+    );
   }
 }

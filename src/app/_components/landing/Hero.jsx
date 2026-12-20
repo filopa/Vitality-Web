@@ -24,16 +24,16 @@ export default function Hero() {
           </h1>
 
           <p className="mt-5 max-w-md text-base leading-relaxed text-slate-600 dark:text-slate-300">
-            Vitality is a platform that brings doctors and patients closer together — building a more connected,
-            trusted, and supportive healthcare community.
+            Vitality brings people together to share health knowledge and connect with verified healthcare
+            professionals in a trusted, supportive community.
           </p>
 
           <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-            <Button href="#doctors" size="lg">
-              Join as a Doctor
+            <Button href="/signup" size="lg">
+              Join Vitality
             </Button>
-            <Button href="#patients" size="lg" variant="outline">
-              Join as a Patient
+            <Button href="#members" size="lg" variant="outline">
+              Explore the community
             </Button>
           </div>
         </div>

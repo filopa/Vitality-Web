@@ -38,11 +38,13 @@ export default function Trust() {
 
         <div className="flex flex-col justify-center rounded-2xl bg-[#0b2a4a] p-6 text-white sm:p-8">
           <h2 className="text-xl font-bold leading-tight sm:text-2xl">
-            Be Among the First
-            <br className="hidden sm:block" /> to Experience Vitality.
+            Start Your Health Journey
+            <br className="hidden sm:block" /> on Vitality Today.
           </h2>
           <p className="mt-3 text-sm text-white/70 lg:text-xs">
-            Sign up now to get updates about our progress and be notified when we launch.
+            Create your free account to connect with verified healthcare
+            professionals, store your medical records privately, and join the
+            community.
           </p>
           <Link
             href="/signup"

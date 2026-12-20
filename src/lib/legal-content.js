@@ -9,7 +9,7 @@ export const TERMS_SECTIONS = [
     id: "about",
     title: "About the Service",
     content: [
-      `${SITE.name} is a healthcare community platform that lets doctors and patients create profiles, communicate, share information, and take part in discussions. Some features may be labeled "Coming Soon" and may change or be unavailable.`,
+      `${SITE.name} is a healthcare community platform where members create profiles, communicate, share information, and take part in discussions. Healthcare professionals may apply for verified profiles. Some features may be labeled "Coming Soon" and may change or be unavailable.`,
     ],
   },
   {
@@ -40,8 +40,8 @@ export const TERMS_SECTIONS = [
     title: "Doctor Accounts and Verification",
     content: [
       "Doctors may apply for a verified profile. Verification is a review of the information and documents submitted at the time of review. It is not an endorsement, and we do not guarantee any doctor's qualifications, quality of care, or availability.",
-      "Doctors are solely responsible for complying with the laws, licensing requirements, and professional and ethical rules that apply to them, including rules on advertising, patient confidentiality, and remote consultations.",
-      "Interactions on the Service do not by themselves create a doctor–patient relationship.",
+      "Doctors are solely responsible for complying with the laws, licensing requirements, and professional and ethical rules that apply to them, including rules on advertising, health information confidentiality, and remote consultations.",
+      "Interactions on the Service do not by themselves establish a professional medical relationship.",
     ],
   },
   {

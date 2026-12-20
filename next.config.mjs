@@ -22,6 +22,20 @@ const nextConfig = {
       },
     ];
   },
+  async rewrites() {
+    return {
+      beforeFiles: [
+        {
+          source: "/__/firebase/init.json",
+          destination: "/api/firebase/auth-config",
+        },
+        {
+          source: "/__/auth/:path*",
+          destination: "https://vitality-v5.firebaseapp.com/__/auth/:path*",
+        },
+      ],
+    };
+  },
   images: {
     formats: ["image/avif", "image/webp"],
     minimumCacheTTL: 60 * 60 * 24 * 30,

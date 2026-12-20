@@ -1,39 +1,30 @@
-import Link from "next/link";
-import { CONSULTATIONS, ICONS } from "@/lib/dashboard-data";
-
 import { CARD, SectionHeading } from "./ui/primitives";
 
-export default function RecentConsultations() {
+export default function RecentConsultations({ consultations = [] }) {
   return (
-    <section aria-labelledby="consultations-title" className="flex flex-col gap-4">
-      <SectionHeading id="consultations-title">Recent Consultations</SectionHeading>
-
-      <ul className="flex flex-col gap-3">
-        {CONSULTATIONS.map(({ id, doctor, specialty, status, date }) => (
-          <li key={id} className={`${CARD} flex flex-col gap-3 p-4`}>
-            <div className="flex items-center gap-4">
-              <span className="grid size-12 shrink-0 place-items-center rounded-full bg-primary/10 text-primary">
-                <ICONS.consult />
-              </span>
-              <div className="min-w-0 flex-1">
-                <h3 className="text-base font-bold leading-6 text-foreground">{doctor}</h3>
-                <p className="text-xs font-semibold uppercase leading-4 tracking-[0.05em] text-muted">{specialty}</p>
-              </div>
-              <span className="rounded-full bg-emerald-400/20 px-2 py-1 text-[10px] font-bold leading-[15px] text-emerald-700">
-                {status}
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between border-t border-border pt-[13px]">
-              <p className="text-sm leading-5 text-muted">{date}</p>
-              <Link href={`/consultations/${id}`} className="flex items-center gap-1 text-sm font-bold leading-5 text-primary hover:underline">
-                Summary
-                <ICONS.arrowRight />
-              </Link>
-            </div>
-          </li>
-        ))}
-      </ul>
+    <section
+      aria-labelledby="consultations-title"
+      className="flex flex-col gap-4"
+    >
+      <SectionHeading id="consultations-title">
+        Recent Consultations
+      </SectionHeading>
+      {consultations.length ? (
+        <ul className="flex flex-col gap-3">
+          {consultations.map((consultation) => (
+            <li key={consultation.id} className={`${CARD} p-4`}>
+              <h3 className="font-bold text-foreground">
+                {consultation.title}
+              </h3>
+              <p className="mt-1 text-sm text-muted">{consultation.date}</p>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className={`${CARD} p-5 text-sm text-muted`}>
+          No consultations have been recorded.
+        </p>
+      )}
     </section>
   );
 }

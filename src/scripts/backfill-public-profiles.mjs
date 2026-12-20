@@ -12,7 +12,9 @@ function normalizePrivateKey(value) {
 
 const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
 const clientEmail = process.env.NEXT_PUBLIC_FIREBASE_CLIENT_EMAIL;
-const privateKey = normalizePrivateKey(process.env.NEXT_PUBLIC_NEXT_PRIVATE_FIREBASE_PRIVATE_KEY);
+const privateKey = normalizePrivateKey(
+  process.env.NEXT_PUBLIC_NEXT_PRIVATE_FIREBASE_PRIVATE_KEY,
+);
 const databaseURL = process.env.NEXT_PUBLIC_FIREBASE_DATABASE_URL;
 
 if (!projectId || !clientEmail || !privateKey || !databaseURL) {
@@ -32,8 +34,7 @@ const applyChanges = process.argv.includes("--apply");
 const BATCH_SIZE = 200;
 
 function publicProfile(uid, user, followers, following) {
-  const isVerifiedDoctor =
-    user.type === "doctor" && user.verified === true;
+  const isVerifiedDoctor = user.type === "doctor" && user.verified === true;
 
   return {
     uid,
@@ -49,9 +50,6 @@ function publicProfile(uid, user, followers, following) {
     bio: String(user.bio ?? ""),
     type: user.type === "doctor" ? "doctor" : "user",
     verified: isVerifiedDoctor,
-    ...(isVerifiedDoctor && user.specialty
-      ? { specialty: String(user.specialty) }
-      : {}),
     followersCount: Object.keys(followers).length,
     followingCount: Object.keys(following).length,
     showFollowers: user.showFollowers === true,
@@ -103,7 +101,9 @@ console.log(
   `${applyChanges ? "APPLY" : "DRY RUN"}: ${userEntries.length} user projections; ${staleProfileUids.length} stale public profiles.`,
 );
 if (staleProfileUids.length) {
-  console.log(`Stale public profile UIDs: ${staleProfileUids.slice(0, 10).join(", ")}`);
+  console.log(
+    `Stale public profile UIDs: ${staleProfileUids.slice(0, 10).join(", ")}`,
+  );
 }
 
 if (!applyChanges) {

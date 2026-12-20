@@ -1,6 +1,5 @@
 "use client";
 
-import { GoogleAuthProvider, signInWithPopup } from "firebase/auth";
 import {
   AtSign,
   Lock,
@@ -13,30 +12,36 @@ import {
 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { useApp } from "@/lib/AppProvider";
-import { authedFetch } from "@/lib/client/api";
-import { auth, ensureFirebaseAuthPersistence } from "@/lib/firebase";
+import { getSafeRedirect } from "@/lib/client/redirect";
+import { useGoogleSignIn } from "@/lib/client/use-google-sign-in";
 import {
   formatLocalPhone,
   getPhoneE164,
   PHONE_VALIDATION_ERROR,
 } from "@/lib/phone";
-import { isValidUsername, USERNAME_ERROR_MESSAGE } from "@/lib/validations";
+import {
+  isStrongPassword,
+  isValidUsername,
+  PASSWORD_ERROR_MESSAGE,
+  USERNAME_ERROR_MESSAGE,
+  validateBirthday,
+} from "@/lib/validations";
 import { InputField } from "../_components/Inputfield";
 import { CountryPhoneField } from "../_components/profile/CountryPhoneField";
+import { BirthdayField } from "../_components/profile/ProfileFields";
 import { useSignupFlow } from "./SignupFlowProvider";
 
 // ─── Google Sign-in button ────────────────────────────────────────────────────
 
-function GoogleButton({ loading, onClick }) {
+function GoogleButton({ loading, disabled, onClick }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      disabled={loading}
+      disabled={disabled}
       className="flex h-14 w-full items-center justify-center gap-3 rounded-full border border-border bg-surface font-semibold text-surface-foreground shadow-sm transition hover:bg-accent focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/30 disabled:cursor-not-allowed disabled:opacity-60"
     >
-      <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden>
+      <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
         <path
           fill="#EA4335"
           d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
@@ -73,24 +78,13 @@ function OrDivider() {
   );
 }
 
-// ─── Redirect safety ──────────────────────────────────────────────────────────
-
-const DEFAULT_REDIRECT = "/home";
-
-function getSafeRedirect(value) {
-  if (typeof value !== "string" || !value.startsWith("/")) return DEFAULT_REDIRECT;
-  if (value.startsWith("//") || /[\u0000-\u001F\u007F\\]/.test(value)) return DEFAULT_REDIRECT;
-  return value;
-}
 // ─── Main form ────────────────────────────────────────────────────────────────
 
 export function RegisterForm() {
   const router = useRouter();
-  const { refreshUserData } = useApp();
   const { setPendingSignup } = useSignupFlow();
   const [gender, setGender] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [googleLoading, setGoogleLoading] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
   const [serverError, setServerError] = useState("");
   const [type, setType] = useState("user");
@@ -99,13 +93,24 @@ export function RegisterForm() {
   const [phone, setPhone] = useState("");
   const [nameValue, setNameValue] = useState("");
   const [emailValue, setEmailValue] = useState("");
+  const [passwordValue, setPasswordValue] = useState("");
+  const [confirmPasswordValue, setConfirmPasswordValue] = useState("");
   const [username, setUsername] = useState("");
   const [usernameStatus, setUsernameStatus] = useState(null);
   const [suggestions, setSuggestions] = useState([]);
   const [checkingUsername, setCheckingUsername] = useState(false);
   const usernameRequestRef = useRef(0);
+  const nameRef = useRef("");
+  const birthdayRef = useRef("");
+  nameRef.current = nameValue;
+  birthdayRef.current = birthday;
   const searchParams = useSearchParams();
   const redirectPath = getSafeRedirect(searchParams.get("redirect"));
+  const {
+    handleGoogle,
+    googleLoading,
+    googleDisabled,
+  } = useGoogleSignIn({ redirectPath, setError: setServerError });
 
   function handleCountryChange(nextCountry) {
     const formattedPhone = formatLocalPhone(phone, nextCountry);
@@ -164,8 +169,8 @@ export function RegisterForm() {
           },
           body: JSON.stringify({
             username: value,
-            name: nameValue,
-            birthDate: birthday,
+            name: nameRef.current,
+            birthDate: birthdayRef.current,
           }),
         });
 
@@ -193,90 +198,48 @@ export function RegisterForm() {
     }, 500);
 
     return () => clearTimeout(timeout);
-  }, [username, nameValue, birthday]);
+  }, [username]);
 
-  async function handleGoogle() {
-    setGoogleLoading(true);
-    setServerError("");
-    let destination = null;
-
-    try {
-      await ensureFirebaseAuthPersistence();
-      const provider = new GoogleAuthProvider();
-      await signInWithPopup(auth, provider);
-      const res = await authedFetch("/api/auth/google-signin", {
-        method: "POST",
-      });
-
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        setServerError(json.message ?? "Google sign-in failed. Please try again.");
-        return;
-      }
-
-      await refreshUserData();
-      destination = json.data?.isNew ? "/home" : redirectPath;
-    } catch (err) {
-      if (err?.code !== "auth/popup-closed-by-user") {
-        console.error("Google signup sign-in failed:", err);
-        setServerError("Google sign-in failed. Please try again.");
-      }
-    } finally {
-      setGoogleLoading(false);
-
-      if (destination) {
-        router.push(destination);
-        router.refresh();
-      }
-    }
-  }
   async function handleSubmit(e) {
     e.preventDefault();
     const data = new FormData(e.currentTarget);
 
     const errs = {};
     const name = (data.get("name") ?? nameValue).trim();
-    const username = (data.get("username") ?? "").trim();
+    const submittedUsername = (data.get("username") ?? username).trim();
     const email = (data.get("email") ?? emailValue).trim();
-    const password = data.get("password") ?? "";
-    const confirmPassword = data.get("confirmPassword") ?? "";
+    const password = String(data.get("password") ?? passwordValue);
+    const confirmPassword = String(
+      data.get("confirmPassword") ?? confirmPasswordValue,
+    );
+    const submittedBirthday = String(data.get("birthday") ?? birthday).trim();
     const terms = data.get("terms");
-    if (!isValidUsername(username)) {
-      setFieldErrors((prev) => ({
-        ...prev,
-        username: USERNAME_ERROR_MESSAGE,
-      }));
-      return;
+
+    if (!isValidUsername(submittedUsername.toLowerCase())) {
+      errs.username = USERNAME_ERROR_MESSAGE;
+    } else if (checkingUsername) {
+      errs.username = "Please wait while we check your username.";
+    } else if (usernameStatus !== true) {
+      errs.username =
+        usernameStatus === false
+          ? "This username is already taken."
+          : "Please enter an available username.";
     }
 
-    if (checkingUsername || usernameStatus !== true) {
-      setFieldErrors((prev) => ({
-        ...prev,
-        username: "Please enter an available username.",
-      }));
-      return;
-    }
     if (name.length < 2 || name.length > 50)
       errs.name = "Name must be 2–50 characters.";
-
-    if (!isValidUsername(username.toLowerCase()))
-      errs.username = USERNAME_ERROR_MESSAGE;
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
       errs.email = "Enter a valid email address.";
 
-    if (
-      password.length < 8 ||
-      !/[0-9]/.test(password) ||
-      !/[^A-Za-z0-9]/.test(password)
-    )
-      errs.password =
-        "Password must be 8+ characters with a number and a special character.";
+    if (!isStrongPassword(password)) errs.password = PASSWORD_ERROR_MESSAGE;
 
     if (password !== confirmPassword)
       errs.confirmPassword = "Passwords do not match.";
 
     if (!gender) errs.gender = "Please select your gender.";
+    const birthdayError = validateBirthday(submittedBirthday);
+    if (birthdayError) errs.birthday = birthdayError;
     if (!terms) errs.terms = "You must accept the terms and conditions.";
     const phoneE164 = phone ? getPhoneE164(phone, country) : "";
     if (phone && !country) errs.country = "Select a country for your phone number.";
@@ -290,13 +253,13 @@ export function RegisterForm() {
     try {
       const payload = {
         name,
-        username: username.toLowerCase(),
+        username: submittedUsername.toLowerCase(),
         email: email.toLowerCase(),
         phone: phoneE164,
         country,
         gender,
         requestedType: type,
-        birthday: data.get("birthday") ?? "",
+        birthday: submittedBirthday,
         password,
       };
 
@@ -340,7 +303,7 @@ export function RegisterForm() {
         {serverError && (
           <p
             role="alert"
-            className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600"
+            className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-600 dark:text-red-400"
           >
             {serverError}
           </p>
@@ -351,7 +314,7 @@ export function RegisterForm() {
           {/* Type */}
           <div className="flex flex-col gap-2">
             <span className="text-xs font-semibold uppercase leading-4 tracking-[0.05em] text-muted">
-              Type
+              Account setup
             </span>
 
             <div className="grid grid-cols-2 gap-3">
@@ -365,7 +328,7 @@ export function RegisterForm() {
                   }`}
               >
                 <UserRound className="h-5 w-5" />
-                <span>User</span>
+                <span>Member</span>
               </button>
 
               <button
@@ -378,11 +341,19 @@ export function RegisterForm() {
                   }`}
               >
                 <Stethoscope className="h-5 w-5" />
-                <span>Doctor</span>
+                <span>Request verification</span>
               </button>
             </div>
 
             <input type="hidden" name="type" value={type} />
+
+            {type === "doctor" && (
+              <p className="text-xs leading-5 text-muted">
+                Every account starts as a member. To receive a professional
+                verification badge, submit your license and identity documents
+                from your profile for administrator review.
+              </p>
+            )}
 
             {fieldErrors.type && (
               <p role="alert" className="text-sm text-red-500">
@@ -409,18 +380,20 @@ export function RegisterForm() {
             error={fieldErrors.username}
           />
 
-          <div className="mb-[-15px] text-sm">
+          <div className="-mt-2 text-sm">
             {checkingUsername && (
-              <p className="text-gray-500">Checking username availability...</p>
+              <p className="text-muted">Checking username availability...</p>
             )}
 
             {!checkingUsername && usernameStatus === true && (
-              <p className="text-green-600">✓ Username is available</p>
+              <p className="text-green-600 dark:text-green-400">
+                ✓ Username is available
+              </p>
             )}
 
             {!checkingUsername && usernameStatus === false && (
-              <div className="text-red-500">
-                <p>✕ Username is already taken.</p>
+              <div>
+                <p className="text-red-500">✕ Username is already taken.</p>
 
                 {suggestions.length > 0 && (
                   <div className="mt-2 flex flex-wrap gap-2">
@@ -429,9 +402,9 @@ export function RegisterForm() {
                         key={item}
                         type="button"
                         onClick={() => setUsername(item)}
-                        className="rounded-full border px-3 py-1 hover:bg-gray-100"
+                        className="rounded-full border border-border bg-surface px-3 py-1 text-foreground transition hover:bg-accent"
                       >
-                        {item}
+                        @{item}
                       </button>
                     ))}
                   </div>
@@ -452,8 +425,7 @@ export function RegisterForm() {
             value={nameValue}
             onChange={(e) => {
               setNameValue(e.target.value);
-              setUsernameStatus(null);
-              setSuggestions([]);
+              setFieldErrors((prev) => ({ ...prev, name: undefined }));
             }}
             icon={<User className="h-5 w-5" />}
             placeholder="Enter your name"
@@ -467,7 +439,10 @@ export function RegisterForm() {
             name="email"
             type="email"
             value={emailValue}
-            onChange={(e) => setEmailValue(e.target.value)}
+            onChange={(e) => {
+              setEmailValue(e.target.value);
+              setFieldErrors((prev) => ({ ...prev, email: undefined }));
+            }}
             icon={<Mail className="h-5 w-5" />}
             placeholder="Enter your email"
             autoComplete="email"
@@ -494,7 +469,10 @@ export function RegisterForm() {
             <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
-                onClick={() => setGender("male")}
+                onClick={() => {
+                  setGender("male");
+                  setFieldErrors((prev) => ({ ...prev, gender: undefined }));
+                }}
                 aria-pressed={gender === "male"}
                 className={`flex items-center justify-center gap-2 rounded-lg border p-3 transition ${gender === "male"
                   ? "border-primary bg-primary/10 text-primary"
@@ -507,7 +485,10 @@ export function RegisterForm() {
 
               <button
                 type="button"
-                onClick={() => setGender("female")}
+                onClick={() => {
+                  setGender("female");
+                  setFieldErrors((prev) => ({ ...prev, gender: undefined }));
+                }}
                 aria-pressed={gender === "female"}
                 className={`flex items-center justify-center gap-2 rounded-lg border p-3 transition ${gender === "female"
                   ? "border-primary bg-primary/10 text-primary"
@@ -529,43 +510,84 @@ export function RegisterForm() {
           </div>
 
           {/* Birthday */}
-          <div className="flex flex-col gap-2">
-            <label
-              htmlFor="birthday"
-              className="text-xs font-semibold uppercase leading-4 tracking-[0.05em] text-muted"
-            >
-              Birthday
-            </label>
-            <input
-              type="date"
-              id="birthday"
-              name="birthday"
-              value={birthday}
-              onChange={(e) => {
-                setBirthday(e.target.value);
-                setUsernameStatus(null);
-                setSuggestions([]);
-              }}
-              className="w-full rounded-xl border border-border bg-surface px-4 py-3 text-sm text-surface-foreground outline-none transition placeholder:text-muted/60 focus:border-primary focus:ring-4 focus:ring-primary/20"
-            />
-          </div>
-          <InputField
-            label="Password"
-            name="password"
-            type="password"
-            revealable
-            icon={<Lock className="h-5 w-5" />}
-            placeholder="Create a strong password"
-            autoComplete="new-password"
-            minLength={8}
-            required
-            error={fieldErrors.password}
+          <BirthdayField
+            value={birthday}
+            onChange={(e) => {
+              setBirthday(e.target.value);
+              setFieldErrors((prev) => ({ ...prev, birthday: undefined }));
+            }}
+            error={fieldErrors.birthday}
           />
+
+          <div className="flex flex-col gap-1.5">
+            <InputField
+              label="Password"
+              name="password"
+              type="password"
+              value={passwordValue}
+              onChange={(e) => {
+                const next = e.target.value;
+                setPasswordValue(next);
+                setFieldErrors((prev) => ({
+                  ...prev,
+                  password:
+                    prev.password && isStrongPassword(next)
+                      ? undefined
+                      : prev.password,
+                  confirmPassword:
+                    prev.confirmPassword && next === confirmPasswordValue
+                      ? undefined
+                      : prev.confirmPassword,
+                }));
+              }}
+              revealable
+              icon={<Lock className="h-5 w-5" />}
+              placeholder="Create a strong password"
+              autoComplete="new-password"
+              minLength={8}
+              required
+              error={fieldErrors.password}
+            />
+            <ul className="flex flex-wrap gap-x-4 gap-y-1 px-1 text-xs text-muted">
+              <li
+                className={
+                  passwordValue.length >= 8 ? "text-green-600" : undefined
+                }
+              >
+                {passwordValue.length >= 8 ? "✓" : "•"} 8+ characters
+              </li>
+              <li
+                className={
+                  /[A-Za-z]/.test(passwordValue) ? "text-green-600" : undefined
+                }
+              >
+                {/[A-Za-z]/.test(passwordValue) ? "✓" : "•"} A letter
+              </li>
+              <li
+                className={
+                  /[0-9]/.test(passwordValue) ? "text-green-600" : undefined
+                }
+              >
+                {/[0-9]/.test(passwordValue) ? "✓" : "•"} A number
+              </li>
+            </ul>
+          </div>
 
           <InputField
             label="Confirm password"
             name="confirmPassword"
             type="password"
+            value={confirmPasswordValue}
+            onChange={(e) => {
+              const next = e.target.value;
+              setConfirmPasswordValue(next);
+              if (fieldErrors.confirmPassword && next === passwordValue) {
+                setFieldErrors((prev) => ({
+                  ...prev,
+                  confirmPassword: undefined,
+                }));
+              }
+            }}
             revealable
             icon={<Lock className="h-5 w-5" />}
             placeholder="Re-enter your password"
@@ -581,12 +603,17 @@ export function RegisterForm() {
                 type="checkbox"
                 name="terms"
                 value="accepted"
+                onChange={() =>
+                  setFieldErrors((prev) => ({ ...prev, terms: undefined }))
+                }
                 className="mt-0.5 h-4 w-4 shrink-0 rounded border-border accent-primary"
               />
               <span className="text-sm leading-5 text-muted">
                 I agree to the{" "}
                 <a
                   href="/terms"
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="font-semibold text-primary hover:underline"
                 >
                   Terms of Service
@@ -594,6 +621,8 @@ export function RegisterForm() {
                 and{" "}
                 <a
                   href="/privacy"
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="font-semibold text-primary hover:underline"
                 >
                   Privacy Policy
@@ -623,7 +652,11 @@ export function RegisterForm() {
       {/* Google button BELOW the normal signup */}
       <div className="flex flex-col gap-6">
         <OrDivider />
-        <GoogleButton loading={googleLoading} onClick={handleGoogle} />
+        <GoogleButton
+          loading={googleLoading}
+          disabled={googleDisabled}
+          onClick={handleGoogle}
+        />
       </div>
     </div>
   );

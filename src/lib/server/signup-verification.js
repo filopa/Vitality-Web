@@ -8,8 +8,10 @@ import {
   randomUUID,
   timingSafeEqual,
 } from "node:crypto";
+import nodemailer from "nodemailer";
 import { Resend } from "resend";
 import { adminRTDB } from "@/lib/firebase-admin";
+import { runRtdbTransaction } from "@/lib/server/rtdb-transaction";
 
 const CODE_LENGTH = 5;
 const CODE_TTL_MS = 10 * 60 * 1000;
@@ -45,52 +47,94 @@ export async function sendSignupVerificationCode(email) {
   const now = Date.now();
   const ref = getRef(normalizedEmail);
 
-  // Read current record from server (bypasses compat SDK cold-cache null issue)
-  const snap = await ref.get();
-  const existing = snap.val();
-
-  // Enforce resend cooldown
-  if (
-    existing &&
-    existing.lastSentAt &&
-    now - existing.lastSentAt < RESEND_INTERVAL_MS
-  ) {
-    const retryAfterSeconds = Math.max(
-      1,
-      Math.ceil((existing.lastSentAt + RESEND_INTERVAL_MS - now) / 1000),
-    );
-    return { sent: false, retryAfterSeconds };
-  }
-
   const code = String(randomInt(10 ** (CODE_LENGTH - 1), 10 ** CODE_LENGTH));
   const requestId = randomUUID();
+  let retryAfterSeconds = 0;
 
-  await ref.set({
-    email: normalizedEmail,
-    codeHash: getCodeHash(normalizedEmail, code),
-    expiresAt: now + CODE_TTL_MS,
-    lastSentAt: now,
-    attempts: 0,
-    requestId,
+  const reservation = await runRtdbTransaction(ref, (current) => {
+    retryAfterSeconds = 0;
+    if (
+      current?.lastSentAt &&
+      now - current.lastSentAt < RESEND_INTERVAL_MS
+    ) {
+      retryAfterSeconds = Math.max(
+        1,
+        Math.ceil((current.lastSentAt + RESEND_INTERVAL_MS - now) / 1000),
+      );
+      return;
+    }
+
+    return {
+      email: normalizedEmail,
+      codeHash: getCodeHash(normalizedEmail, code),
+      expiresAt: now + CODE_TTL_MS,
+      lastSentAt: now,
+      attempts: 0,
+      requestId,
+    };
   });
 
-  const apiKey = process.env.RESEND_API_KEY;
-  const from = process.env.RESEND_FROM;
-  if (!apiKey || !from) {
-    await ref.remove();
-    throw new Error("Resend configuration is incomplete (RESEND_API_KEY or RESEND_FROM missing).");
+  if (!reservation.committed) {
+    return { sent: false, retryAfterSeconds: retryAfterSeconds || 60 };
   }
 
+  const smtpHost = process.env.SMTP_HOST?.trim();
+  const smtpPort = Number(process.env.SMTP_PORT);
+  const smtpUser = process.env.SMTP_USER?.trim();
+  const smtpPass = process.env.SMTP_PASS;
+  const smtpFrom = process.env.SMTP_FROM?.trim();
+  const hasSmtp = Boolean(
+    smtpHost && Number.isInteger(smtpPort) && smtpUser && smtpPass && smtpFrom,
+  );
+
+  const apiKey = process.env.RESEND_API_KEY?.trim();
+  const resendFrom = process.env.RESEND_FROM?.trim();
+  const hasResend = Boolean(apiKey && resendFrom);
+
+  if (!hasSmtp && !hasResend) {
+    await ref.remove();
+    throw new Error(
+      "Email delivery is not configured (set verified RESEND_API_KEY + RESEND_FROM, or SMTP_HOST/SMTP_PORT/SMTP_USER/SMTP_PASS/SMTP_FROM).",
+    );
+  }
+
+  const subject = "Your Vitality verification code";
+  const text = `Your Vitality verification code is ${code}. It expires in 10 minutes.`;
+  const html = `<p>Your Vitality verification code is:</p><p style="font-size:24px;font-weight:bold;letter-spacing:6px">${code}</p><p>This code expires in 10 minutes. If you did not request it, you can ignore this email.</p>`;
+
   try {
+    if (hasSmtp) {
+      const transporter = nodemailer.createTransport({
+        host: smtpHost,
+        port: smtpPort,
+        secure: smtpPort === 465,
+        auth: { user: smtpUser, pass: smtpPass },
+      });
+      await transporter.sendMail({
+        from: smtpFrom,
+        to: normalizedEmail,
+        subject,
+        text,
+        html,
+      });
+      return { sent: true };
+    }
+
     const resend = new Resend(apiKey);
     const { error } = await resend.emails.send({
-      from,
+      from: resendFrom,
       to: normalizedEmail,
-      subject: "Your Vitality verification code",
-      text: `Your Vitality verification code is ${code}. It expires in 10 minutes.`,
-      html: `<p>Your Vitality verification code is:</p><p style="font-size:24px;font-weight:bold;letter-spacing:6px">${code}</p><p>This code expires in 10 minutes. If you did not request it, you can ignore this email.</p>`,
+      subject,
+      text,
+      html,
     });
-    if (error) throw new Error(`Resend error: ${error.message}`);
+    if (error) {
+      const isSandboxSender = /@resend\.dev>?$/i.test(resendFrom);
+      const hint = isSandboxSender
+        ? " RESEND_FROM is still using Resend's testing domain (onboarding@resend.dev), which can only deliver to the Resend account owner's email. Verify your own domain in Resend or configure SMTP_* environment variables."
+        : "";
+      throw new Error(`Resend error: ${error.message}.${hint}`);
+    }
     return { sent: true };
   } catch (error) {
     await ref.remove();
@@ -110,10 +154,14 @@ export async function verifySignupVerificationCode(email, code) {
   let failureReason = "not_found";
   let verified = false;
 
-  const result = await ref.transaction((current) => {
+  const result = await runRtdbTransaction(ref, (current) => {
     failureReason = "not_found";
     verified = false;
     if (!current || current.email !== normalizedEmail) return;
+    if (current.verifiedAt) {
+      failureReason = "expired";
+      return;
+    }
     if (current.expiresAt <= now) {
       failureReason = "expired";
       return;
@@ -167,7 +215,7 @@ export async function claimSignupVerificationTicket(ticket, email, uid) {
   const now = Date.now();
   let validForUid = false;
 
-  const result = await ticketRef.transaction((current) => {
+  const result = await runRtdbTransaction(ticketRef, (current) => {
     if (
       !current ||
       current.email !== normalizedEmail ||

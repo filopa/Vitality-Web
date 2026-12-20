@@ -1,6 +1,8 @@
+import { unstable_rethrow } from "next/navigation";
 import { NextResponse } from "next/server";
 import { AuthError, verifyRequestToken } from "@/lib/server/auth";
-import { searchUsers } from "@/lib/server/user-search";
+import { checkRateLimit } from "@/lib/server/rate-limit";
+import { isSearchIndexError, searchUsers } from "@/lib/server/user-search";
 
 const respond = (body, status = 200) =>
   NextResponse.json(body, {
@@ -20,6 +22,7 @@ export async function GET(request) {
   try {
     session = await verifyRequestToken(request);
   } catch (error) {
+    unstable_rethrow(error);
     if (error instanceof AuthError) {
       return fail(401, error.code, error.message);
     }
@@ -28,13 +31,29 @@ export async function GET(request) {
     return fail(500, "SERVER_ERROR", "Something went wrong. Please try again.");
   }
 
+  const rateLimit = await checkRateLimit({
+    bucket: "user-search",
+    identifier: session.uid,
+    limit: 30,
+    windowMs: 60 * 1000,
+  });
+  if (!rateLimit.allowed) {
+    return fail(
+      429,
+      "RATE_LIMITED",
+      "Too many search requests. Please wait a moment and try again.",
+    );
+  }
+
   const { searchParams } = new URL(request.url);
   const q = (searchParams.get("q") ?? "").trim().slice(0, 64);
 
   const rawLimit = Number(searchParams.get("limit"));
-  const limit = Number.isFinite(rawLimit) && rawLimit > 0
-    ? Math.min(Math.floor(rawLimit), 50)
-    : 10;
+  const limit =
+    Number.isFinite(rawLimit) && rawLimit > 0
+      ? Math.min(Math.floor(rawLimit), 20)
+      : 10;
+  const includeSelf = searchParams.get("includeSelf") === "true";
 
   if (q.length < 2) {
     return respond({
@@ -46,7 +65,7 @@ export async function GET(request) {
   try {
     const users = await searchUsers(q, {
       limit,
-      excludeUid: session.uid,
+      excludeUid: includeSelf ? undefined : session.uid,
     });
 
     return respond({
@@ -55,6 +74,13 @@ export async function GET(request) {
     });
   } catch (error) {
     console.error("User search failed:", error);
+    if (isSearchIndexError(error)) {
+      return fail(
+        503,
+        "SEARCH_INDEX_NOT_READY",
+        "Search indexes are not deployed to Firebase yet. Deploy the current database rules and retry.",
+      );
+    }
     return fail(500, "SEARCH_FAILED", "Search failed. Please try again.");
   }
 }

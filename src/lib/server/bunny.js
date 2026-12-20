@@ -1,13 +1,17 @@
+import "server-only";
+
 import { createHash } from "node:crypto";
 
 /*
  Env vars (server only):
    BUNNY_STREAM_LIBRARY_ID   Stream → your library → "Library ID"
    BUNNY_STREAM_API_KEY      The library's API key (NOT the account key). Never expose it to the browser.
+    BUNNY_STREAM_SECURITY_KEY Stream → library → Security → Token Authentication key.
 */
 
 const API_BASE = "https://video.bunnycdn.com";
 const TUS_ENDPOINT = `${API_BASE}/tusupload`;
+ const BUNNY_EMBED_TOKEN_TTL_SECONDS = 24 * 60 * 60;
 
 // The browser re-sends these headers with every chunk, so the signature must outlive the whole upload.
 export const BUNNY_UPLOAD_TTL_SECONDS = 2 * 60 * 60;
@@ -53,6 +57,20 @@ export function signTusUpload(videoId, now = Date.now()) {
       LibraryId: libraryId,
     },
   };
+}
+
+export function getBunnyEmbedUrl(videoId) {
+  const libraryId = process.env.BUNNY_STREAM_LIBRARY_ID;
+  if (!libraryId) throw new Error("Bunny Stream library ID is missing.");
+  const embedUrl = `https://player.mediadelivery.net/embed/${libraryId}/${videoId}`;
+  const securityKey = process.env.BUNNY_STREAM_SECURITY_KEY;
+  if (!securityKey) return embedUrl;
+
+  const expires = Math.floor(Date.now() / 1000) + BUNNY_EMBED_TOKEN_TTL_SECONDS;
+  const token = createHash("sha256")
+    .update(`${securityKey}${videoId}${expires}`)
+    .digest("hex");
+  return `${embedUrl}?token=${token}&expires=${expires}`;
 }
 
 export async function createBunnyUpload({ title }) {

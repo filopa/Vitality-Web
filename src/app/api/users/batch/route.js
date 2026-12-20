@@ -1,16 +1,15 @@
+import { unstable_rethrow } from "next/navigation";
 import { NextResponse } from "next/server";
 import { AuthError, verifyRequestToken } from "@/lib/server/auth";
 import { getPublicUsers, parseUidList } from "@/lib/server/user-lookup";
-
-
-
 
 const respond = (body, status = 200) =>
   NextResponse.json(body, {
     status,
     headers: { "Cache-Control": "no-store" },
   });
-const fail = (status, code, message) => respond({ success: false, code, message }, status);
+const fail = (status, code, message) =>
+  respond({ success: false, code, message }, status);
 
 /**
  * POST /api/users/batch
@@ -22,6 +21,7 @@ export async function POST(request) {
   try {
     await verifyRequestToken(request);
   } catch (error) {
+    unstable_rethrow(error);
     if (error instanceof AuthError) return fail(401, error.code, error.message);
     console.error("Token verification crashed:", error);
     return fail(500, "SERVER_ERROR", "Something went wrong. Please try again.");

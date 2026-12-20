@@ -17,7 +17,7 @@ export async function GET(request) {
 
     // For any followed user without an existing chat, append as contact
     const followedContacts = following
-      .filter((f) => !existingPeerIds.has(f.uid))
+      .filter((f) => f.uid !== decoded.uid && !existingPeerIds.has(f.uid))
       .map((f) => ({
         id: f.uid,
         chatId: null,
@@ -26,6 +26,7 @@ export async function GET(request) {
         peerName: f.name,
         peerAvatar: f.photo || "",
         peerType: f.type || "user",
+        peerVerified: Boolean(f.verified),
         specialty: f.specialty || null,
         lastMessage: "",
         lastMessageTime: f.followedAt || 0,

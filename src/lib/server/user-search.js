@@ -2,13 +2,9 @@ import { parsePhoneNumberFromString } from "libphonenumber-js";
 import { adminRTDB } from "@/lib/firebase-admin";
 
 /*
- How it works
- ─ Realtime Database can't do "contains" searches, so every user gets small lowercase search fields
-   (buildSearchFields) and we run indexed PREFIX / EXACT queries on them.
- ─ name and username: prefix search ("ahm" finds "Ahmed").
- ─ email and phone: EXACT match only, on purpose. If prefixes were allowed, anyone could type "a", "b", "c"...
-   and harvest every member's email or phone number.
- ─ Needs ".indexOn" for the 5 fields below under "users" in your database rules.
+ Realtime Database supports indexed prefix and exact lookups, not contains queries.
+ Search-only fields keep the original profile name and private contact data intact.
+ Names and usernames use prefix matching; email and phone require exact matches.
 */
 
 const DEFAULT_LIMIT = 10;
@@ -17,6 +13,18 @@ const MAX_LIMIT = 20;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_CHARS = /^\+?[\d\s().-]+$/;
 const USERNAME = /^[a-z0-9_]{2,30}$/;
+const LEGACY_SEARCH_FIELDS = {
+  searchName: "name",
+  searchUsername: "username",
+  searchEmail: "email",
+};
+
+export function isSearchIndexError(error) {
+  return (
+    typeof error?.message === "string" &&
+    error.message.includes('Index not defined, add ".indexOn":')
+  );
+}
 
 /** Lowercase, no accents/diacritics, Arabic letter variants unified (أ إ آ → ا, ى → ي, ة → ه). */
 export function normalizeText(value) {
@@ -33,13 +41,21 @@ export function normalizeText(value) {
 
 /** Spread the result into every write to users/{uid} (signup, google-signin, profile update). */
 export function buildSearchFields({ name, username, email, phone } = {}) {
-
-
+  const parsedPhone =
+    typeof phone === "string" ? parsePhoneNumberFromString(phone) : null;
+  const phoneDigits = parsedPhone?.isValid()
+    ? parsedPhone.number.replace(/\D/g, "")
+    : String(phone ?? "").replace(/\D/g, "");
   return {
-    name: normalizeText(name),
-    username: String(username ?? "").trim().toLowerCase(),
-    email: String(email ?? "").trim().toLowerCase(),
- };
+    searchName: normalizeText(name),
+    searchUsername: String(username ?? "")
+      .trim()
+      .toLowerCase(),
+    searchEmail: String(email ?? "")
+      .trim()
+      .toLowerCase(),
+    searchPhone: phoneDigits.length >= 7 ? phoneDigits : "",
+  };
 }
 
 /** Turns what the person typed into the queries we will run. */
@@ -48,23 +64,45 @@ function planQuery(raw) {
   const lookups = [];
 
   if (EMAIL.test(q)) {
+    lookups.push({ field: "searchEmail", equal: q.toLowerCase(), by: "email" });
     lookups.push({ field: "email", equal: q.toLowerCase(), by: "email" });
   }
 
   if (PHONE_CHARS.test(q)) {
     const digits = q.replace(/\D/g, "");
     if (digits.length >= 7) {
-   }
+      lookups.push({ field: "searchPhone", equal: digits, by: "phone" });
+      const parsedPhone = parsePhoneNumberFromString(q);
+      if (parsedPhone?.isValid()) {
+        lookups.push({
+          field: "phone",
+          equal: parsedPhone.number,
+          by: "phone",
+        });
+      }
+    }
   }
 
   const handle = q.replace(/^@/, "").toLowerCase();
   if (USERNAME.test(handle)) {
+    lookups.push({ field: "searchUsername", prefix: handle, by: "username" });
     lookups.push({ field: "username", prefix: handle, by: "username" });
   }
 
   const name = normalizeText(q.replace(/^@/, ""));
   if (name.length >= 2 && !/\d/.test(name)) {
-    lookups.push({ field: "name", prefix: name, by: "name" });
+    lookups.push({ field: "searchName", prefix: name, by: "name" });
+
+    const rawName = q.replace(/^@/, "").trim();
+    const legacyPrefixes = new Set([
+      rawName,
+      rawName.toLowerCase(),
+      rawName.replace(/(^|\s)\S/g, (letter) => letter.toUpperCase()),
+      rawName.toUpperCase(),
+    ]);
+    for (const prefix of legacyPrefixes) {
+      if (prefix) lookups.push({ field: "name", prefix, by: "name" });
+    }
   }
 
   return lookups;
@@ -72,9 +110,22 @@ function planQuery(raw) {
 
 async function runLookup({ field, equal, prefix }, limit) {
   let query = adminRTDB.ref("users").orderByChild(field);
-  query = equal !== undefined ? query.equalTo(equal) : query.startAt(prefix).endAt(`${prefix}\uf8ff`);
+  query =
+    equal !== undefined
+      ? query.equalTo(equal)
+      : query.startAt(prefix).endAt(`${prefix}\uf8ff`);
 
-  const snap = await query.limitToFirst(limit).get();
+  let snap;
+  try {
+    snap = await query.limitToFirst(limit).get();
+  } catch (error) {
+    const fallbackField = LEGACY_SEARCH_FIELDS[field];
+    const missingIndex =
+      typeof error?.message === "string" &&
+      error.message.includes(`Index not defined, add ".indexOn": "${field}"`);
+    if (!fallbackField || !missingIndex) throw error;
+    return runLookup({ field: fallbackField, equal, prefix }, limit);
+  }
   const rows = [];
   snap.forEach((child) => {
     rows.push([child.key, child.val()]);
@@ -83,7 +134,11 @@ async function runLookup({ field, equal, prefix }, limit) {
 }
 
 function rankOf(lookup, user) {
-  if (lookup.by === "username") return user.username === lookup.prefix ? 0 : 1;
+  if (lookup.by === "username")
+    return String(user.searchUsername ?? user.username ?? "").toLowerCase() ===
+      lookup.prefix
+      ? 0
+      : 1;
   if (lookup.by === "name") return 2;
   return 0; // exact email / phone match
 }
@@ -94,20 +149,30 @@ function toPublicUser(uid, user, matchedBy) {
     uid,
     name: user.name ?? "",
     username: user.username ?? "",
-    photoURL: user.photoURL || "",
+    photoURL:
+      user.urlProfile ||
+      user.photoURL ||
+      user.avatarURL ||
+      user.urlAvatar ||
+      "",
     type: user.type ?? null,
     verified: Boolean(user.verified),
     matchedBy,
   };
 }
 
-export async function searchUsers(rawQuery, { limit = DEFAULT_LIMIT, excludeUid } = {}) {
+export async function searchUsers(
+  rawQuery,
+  { limit = DEFAULT_LIMIT, excludeUid } = {},
+) {
   const max = Math.min(Math.max(Number(limit) || DEFAULT_LIMIT, 1), MAX_LIMIT);
   const lookups = planQuery(String(rawQuery ?? ""));
   if (lookups.length === 0) return [];
 
   // +1 so removing the caller from the results still leaves `max` rows
-  const batches = await Promise.all(lookups.map((lookup) => runLookup(lookup, max + 1)));
+  const batches = await Promise.all(
+    lookups.map((lookup) => runLookup(lookup, max + 1)),
+  );
 
   const best = new Map(); // uid → best match
   lookups.forEach((lookup, i) => {
@@ -115,12 +180,17 @@ export async function searchUsers(rawQuery, { limit = DEFAULT_LIMIT, excludeUid 
       if (uid === excludeUid) continue;
       const rank = rankOf(lookup, user);
       const previous = best.get(uid);
-      if (!previous || rank < previous.rank) best.set(uid, { uid, user, by: lookup.by, rank });
+      if (!previous || rank < previous.rank)
+        best.set(uid, { uid, user, by: lookup.by, rank });
     }
   });
 
   return [...best.values()]
-    .sort((a, b) => a.rank - b.rank || String(a.user.name ?? "").localeCompare(String(b.user.name ?? "")))
+    .sort(
+      (a, b) =>
+        a.rank - b.rank ||
+        String(a.user.name ?? "").localeCompare(String(b.user.name ?? "")),
+    )
     .slice(0, max)
     .map(({ uid, user, by }) => toPublicUser(uid, user, by));
 }
