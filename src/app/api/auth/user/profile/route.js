@@ -85,6 +85,7 @@ function validateVitals(vitals) {
 }
 
 function validateEmergencyContact(contact) {
+  if (contact === null) return null;
   if (!contact || typeof contact !== "object" || Array.isArray(contact)) {
     return "Emergency contact must be an object.";
   }
@@ -103,6 +104,54 @@ function validateEmergencyContact(contact) {
   }
   if (!contact.name?.trim() || !contact.phone?.trim()) {
     return "Emergency contact name and phone are required.";
+  }
+  return null;
+}
+
+function validatePrivacy(privacy) {
+  if (!privacy || typeof privacy !== "object" || Array.isArray(privacy)) {
+    return "Privacy settings must be an object.";
+  }
+  const allowed = new Set([
+    "allowEmailPhoneSearch",
+    "dmPermission",
+    "callPermission",
+  ]);
+  for (const key of Object.keys(privacy)) {
+    if (!allowed.has(key)) return `Unsupported privacy setting: ${key}.`;
+  }
+  if (
+    privacy.allowEmailPhoneSearch !== undefined &&
+    typeof privacy.allowEmailPhoneSearch !== "boolean"
+  ) {
+    return "Email/phone search setting must be a boolean.";
+  }
+  if (
+    privacy.dmPermission !== undefined &&
+    !["everyone", "following", "doctors"].includes(privacy.dmPermission)
+  ) {
+    return "Invalid direct message privacy setting.";
+  }
+  if (
+    privacy.callPermission !== undefined &&
+    !["everyone", "following", "doctors"].includes(privacy.callPermission)
+  ) {
+    return "Invalid call privacy setting.";
+  }
+  return null;
+}
+
+function validateHealthSummary(summary) {
+  if (summary === null) return null;
+  if (!summary || typeof summary !== "object" || Array.isArray(summary)) {
+    return "Health summary must be an object.";
+  }
+  const fields = ["allergies", "conditions", "medications"];
+  for (const key of Object.keys(summary)) {
+    if (!fields.includes(key)) return `Unsupported health field: ${key}.`;
+    if (typeof summary[key] !== "string" || summary[key].length > 500) {
+      return `Health summary ${key} must be 500 characters or fewer.`;
+    }
   }
   return null;
 }
@@ -213,7 +262,7 @@ export async function PATCH(request) {
     return fail(404, "NOT_FOUND", "User profile not found.");
   }
 
-  // Regular profile, vitals, and emergency contact updates.
+  // Regular profile, vitals, privacy, and emergency contact updates.
   const errors = {};
   const allowedFields = new Set([
     "username",
@@ -226,6 +275,8 @@ export async function PATCH(request) {
     "showFollowers",
     "vitals",
     "emergencyContact",
+    "healthSummary",
+    "privacy",
     "requestedType",
   ]);
   for (const field of Object.keys(body)) {
@@ -311,6 +362,20 @@ export async function PATCH(request) {
     const contactError = validateEmergencyContact(body.emergencyContact);
     if (contactError) errors.emergencyContact = contactError;
   }
+  if (body.privacy !== undefined) {
+    const privacyError = validatePrivacy(body.privacy);
+    if (privacyError) errors.privacy = privacyError;
+  }
+  if (body.healthSummary !== undefined) {
+    const summaryError = validateHealthSummary(body.healthSummary);
+    if (summaryError) errors.healthSummary = summaryError;
+  }
+  if (
+    body.requestedType !== undefined &&
+    !["user", "doctor"].includes(body.requestedType)
+  ) {
+    errors.requestedType = "Invalid account type request.";
+  }
 
   if (Object.keys(errors).length > 0) {
     return fail(400, "VALIDATION_ERROR", "Validation failed.", { errors });
@@ -321,7 +386,8 @@ export async function PATCH(request) {
       ([field]) =>
         allowedFields.has(field) &&
         field !== "requestedType" &&
-        field !== "username",
+        field !== "username" &&
+        field !== "privacy",
     ),
   );
   if (body.name !== undefined) allowedUpdates.name = body.name.trim();
@@ -329,6 +395,17 @@ export async function PATCH(request) {
   if (body.gender !== undefined) allowedUpdates.gender = normalizedGender;
   if (body.phone !== undefined) allowedUpdates.phone = normalizedPhone;
   if (body.birthday !== undefined) allowedUpdates.birthday = body.birthday.trim();
+  if (body.privacy !== undefined) {
+    allowedUpdates.privacy = {
+      ...(existingUser.privacy || {}),
+      ...body.privacy,
+    };
+  }
+  // Allow existing non-doctor members to opt in to submit a doctor verification application.
+  // Admin approval is still strictly required before type becomes "doctor" and verified becomes true.
+  if (body.requestedType === "doctor" && existingUser.type !== "doctor") {
+    allowedUpdates.requestedType = "doctor";
+  }
 
   const updatedUser = await updateUserProfile(decoded.uid, allowedUpdates);
   return ok(describe(updatedUser));

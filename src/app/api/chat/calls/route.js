@@ -1,6 +1,7 @@
 import { CALL_STATUS, isCallActiveForUser } from "@/lib/calls/call-state";
 import { adminRTDB } from "@/lib/firebase-admin";
 import { authenticate, fail, ok } from "@/lib/server/api";
+import { isBlockedBetween } from "@/lib/server/blocks";
 import { sendCallPush } from "@/lib/server/call-push";
 import { isValidPostId } from "@/lib/server/post-interactions";
 import { runRtdbTransaction } from "@/lib/server/rtdb-transaction";
@@ -340,12 +341,32 @@ export async function POST(request) {
     if (!peerSnapshot.exists()) {
       return fail(404, "USER_NOT_FOUND", "That user could not be found.");
     }
-    if (!callerChatSnapshot.exists() && !peerChatSnapshot.exists()) {
-      return fail(
-        403,
-        "CHAT_REQUIRED",
-        "Send a message before starting a call with this user.",
-      );
+    if (await isBlockedBetween(decoded.uid, peerUid)) {
+      return fail(403, "BLOCKED", "You cannot call this user.");
+    }
+    const peerProfile = peerSnapshot.val() || {};
+    const callPref = peerProfile?.privacy?.callPermission || "everyone";
+    if (callPref === "doctors") {
+      const isVerifiedDoc =
+        user?.type === "doctor" && user?.verified === true;
+      if (!isVerifiedDoc) {
+        return fail(
+          403,
+          "CALL_RESTRICTED",
+          "This member only accepts calls from verified doctors.",
+        );
+      }
+    } else if (callPref === "following") {
+      const peerFollowsCaller = await adminRTDB
+        .ref(`following/${peerUid}/${decoded.uid}`)
+        .get();
+      if (!peerFollowsCaller.exists()) {
+        return fail(
+          403,
+          "CALL_RESTRICTED",
+          "This member only accepts calls from people they follow.",
+        );
+      }
     }
     if (callerActive || peerActive) {
       return userBusyResponse(callerActive, peerActive);

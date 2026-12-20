@@ -71,6 +71,21 @@ export async function GET(request, { params }) {
         key: media.key,
         contentType: media.contentType,
       });
+      if (ownerUid !== decoded.uid) {
+        await adminRTDB
+          .ref(`recordAccessLogs/${ownerUid}`)
+          .push({
+            doctorUid: decoded.uid,
+            doctorName: user?.name || user?.username || "Verified Doctor",
+            recordId: id,
+            recordTitle: record.title || "Medical report",
+            action: "viewed_file",
+            at: Date.now(),
+          })
+          .catch((logErr) =>
+            console.error("Record access audit log failed:", logErr),
+          );
+      }
       return ok({
         downloadUrl: signed.downloadUrl,
         expiresIn: signed.expiresIn,
@@ -80,6 +95,21 @@ export async function GET(request, { params }) {
     }
 
     if (media.publicUrl) {
+      if (ownerUid !== decoded.uid) {
+        await adminRTDB
+          .ref(`recordAccessLogs/${ownerUid}`)
+          .push({
+            doctorUid: decoded.uid,
+            doctorName: user?.name || user?.username || "Verified Doctor",
+            recordId: id,
+            recordTitle: record.title || "Medical report",
+            action: "viewed_file",
+            at: Date.now(),
+          })
+          .catch((logErr) =>
+            console.error("Record access audit log failed:", logErr),
+          );
+      }
       return ok({
         downloadUrl: media.publicUrl,
         contentType: media.contentType || "application/octet-stream",

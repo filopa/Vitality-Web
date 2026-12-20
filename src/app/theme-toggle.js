@@ -10,10 +10,15 @@ export default function ThemeToggle({showLabel = true}) {
 
   useEffect(() => {
     const savedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
+    const prefersDark =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-color-scheme: dark)").matches;
     const initialTheme =
       savedTheme === "light" || savedTheme === "dark"
         ? savedTheme
-        : "light";
+        : prefersDark
+          ? "dark"
+          : "light";
 
     document.documentElement.dataset.theme = initialTheme;
     setTheme(initialTheme);

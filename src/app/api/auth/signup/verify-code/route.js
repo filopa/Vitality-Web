@@ -1,3 +1,4 @@
+import { checkRateLimit, getClientIp } from "@/lib/server/rate-limit";
 import {
   createSignupVerificationTicket,
   verifySignupVerificationCode,
@@ -28,6 +29,24 @@ const verificationErrors = {
 };
 
 export async function POST(request) {
+  const rateLimit = await checkRateLimit({
+    bucket: "signup-verify-code",
+    identifier: getClientIp(request),
+    limit: 20,
+    windowMs: 10 * 60 * 1000,
+    failClosed: true,
+  });
+  if (!rateLimit.allowed) {
+    return Response.json(
+      {
+        success: false,
+        code: "RATE_LIMITED",
+        message: "Too many verification attempts. Please wait and try again.",
+      },
+      { status: 429 },
+    );
+  }
+
   let body;
   try {
     body = await request.json();

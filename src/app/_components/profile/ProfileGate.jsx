@@ -6,7 +6,7 @@ import { useApp } from "@/lib/AppProvider";
 import { getSafeRedirect } from "@/lib/client/redirect";
 import { getMissingFields } from "@/lib/profile";
 
-// Pages that never force the "complete your profile" step.
+// Pages that never force the "complete your profile" step or login.
 const EXEMPT_PATHS = [
   "/",
   "/login",
@@ -16,6 +16,8 @@ const EXEMPT_PATHS = [
   "/terms",
   "/privacy",
   "/complete-profile",
+  "/doctors",
+  "/posts",
 ];
 
 const isExempt = (pathname) =>
@@ -51,7 +53,12 @@ export default function ProfileGate() {
     }
     if (isExempt(pathname) || isPublicProfile(pathname) || loading) return;
     if (!user) {
-      router.replace("/login");
+      const fullPath = `${pathname}${window.location.search || ""}`;
+      const redirectParam =
+        fullPath && fullPath !== "/home"
+          ? `?redirect=${encodeURIComponent(fullPath)}`
+          : "";
+      router.replace(`/login${redirectParam}`);
       return;
     }
     if (profileError) return;

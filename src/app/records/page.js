@@ -1,11 +1,14 @@
 "use client";
 
 import {
+  Clock,
   FileText,
   Lock,
+  Pencil,
   Plus,
   Search,
   ShieldCheck,
+  Stethoscope,
   Trash2,
   Upload,
   X,
@@ -18,6 +21,7 @@ import { uploadToStorage } from "@/lib/client/upload";
 import BottomNav from "../_components/dashboard/BottomNav";
 import DashboardHeader from "../_components/dashboard/DashboardHeader";
 import { CARD } from "../_components/dashboard/ui/primitives";
+import DoctorRecordAccessButton from "../_components/records/DoctorRecordAccessButton";
 import ConfirmDialog from "../_components/ui/ConfirmDialog";
 
 const CATEGORIES = [
@@ -36,10 +40,18 @@ function formatSize(size) {
 }
 
 export default function RecordsPage() {
-  const { user, loading: authLoading } = useApp();
+  const { user, userData, loading: authLoading } = useApp();
+  const isVerifiedDoctor =
+    userData?.type === "doctor" && userData?.verified === true;
   const fileInputRef = useRef(null);
   const [records, setRecords] = useState([]);
   const [accessRequests, setAccessRequests] = useState([]);
+  const [auditLogs, setAuditLogs] = useState([]);
+  const [doctorPatients, setDoctorPatients] = useState([]);
+  const [activeTab, setActiveTab] = useState("mine");
+  const [categoryFilter, setCategoryFilter] = useState("All");
+  const [editingRecord, setEditingRecord] = useState(null);
+  const [savingEdit, setSavingEdit] = useState(false);
   const [decidingDoctorUid, setDecidingDoctorUid] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -79,12 +91,20 @@ export default function RecordsPage() {
       setLoading(true);
       setLoadError("");
       try {
-        const [response, accessResponse] = await Promise.all([
+        const [response, accessResponse, patientsResponse] = await Promise.all([
           authedFetch("/api/auth/records"),
           authedFetch("/api/auth/records/access"),
+          isVerifiedDoctor
+            ? authedFetch("/api/auth/records/access?role=doctor").catch(
+                () => null,
+              )
+            : Promise.resolve(null),
         ]);
         const json = await response.json();
         const accessJson = await accessResponse.json().catch(() => null);
+        const patientsJson = patientsResponse?.ok
+          ? await patientsResponse.json().catch(() => null)
+          : null;
         if (!isActive()) return;
         if (!response.ok || !json.success) {
           throw new Error(json.message || "Could not load medical records.");
@@ -96,6 +116,12 @@ export default function RecordsPage() {
         if (accessResponse.ok && Array.isArray(accessJson?.data?.requests)) {
           setAccessRequests(accessJson.data.requests);
         }
+        if (accessResponse.ok && Array.isArray(accessJson?.data?.auditLogs)) {
+          setAuditLogs(accessJson.data.auditLogs);
+        }
+        if (Array.isArray(patientsJson?.data?.patients)) {
+          setDoctorPatients(patientsJson.data.patients);
+        }
       } catch (loadError) {
         if (isActive()) {
           setLoadError(loadError.message || "Could not load medical records.");
@@ -104,7 +130,7 @@ export default function RecordsPage() {
         if (isActive()) setLoading(false);
       }
     },
-    [user],
+    [isVerifiedDoctor, user],
   );
 
   useEffect(() => {
@@ -272,14 +298,47 @@ export default function RecordsPage() {
     }
   };
 
+  const handleSaveEdit = async (event) => {
+    event.preventDefault();
+    if (!editingRecord || savingEdit) return;
+    setSavingEdit(true);
+    setError("");
+    try {
+      const res = await authedFetch("/api/auth/records", {
+        method: "PATCH",
+        body: JSON.stringify({
+          id: editingRecord.id,
+          title: editingRecord.title,
+          category: editingRecord.category,
+          recordDate: editingRecord.recordDate,
+          notes: editingRecord.notes || "",
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) {
+        throw new Error(json.message || "Could not update the report.");
+      }
+      setRecords((curr) =>
+        curr.map((r) => (r.id === editingRecord.id ? json.data.record : r)),
+      );
+      setEditingRecord(null);
+    } catch (err) {
+      setError(err.message || "Could not update the report.");
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
   const normalizedQuery = query.trim().toLowerCase();
-  const visibleRecords = normalizedQuery
-    ? records.filter((record) =>
-        `${record.title} ${record.category} ${record.notes}`
-          .toLowerCase()
-          .includes(normalizedQuery),
-      )
-    : records;
+  const visibleRecords = records.filter((record) => {
+    if (categoryFilter !== "All" && record.category !== categoryFilter) {
+      return false;
+    }
+    if (!normalizedQuery) return true;
+    return `${record.title} ${record.category} ${record.notes}`
+      .toLowerCase()
+      .includes(normalizedQuery);
+  });
 
   return (
     <div className="min-h-dvh bg-background font-brand text-foreground lg:pl-24">
@@ -305,7 +364,89 @@ export default function RecordsPage() {
           )}
         </div>
 
-        {user && (
+        {user && isVerifiedDoctor && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveTab("mine")}
+              className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold transition ${
+                activeTab === "mine"
+                  ? "bg-primary text-primary-foreground shadow-sm"
+                  : "border border-border bg-surface text-muted hover:text-foreground"
+              }`}
+            >
+              <FileText className="size-3.5" />
+              My Records ({records.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("patients")}
+              className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold transition ${
+                activeTab === "patients"
+                  ? "bg-primary text-primary-foreground shadow-sm"
+                  : "border border-border bg-surface text-muted hover:text-foreground"
+              }`}
+            >
+              <Stethoscope className="size-3.5" />
+              My Patients ({doctorPatients.length})
+            </button>
+          </div>
+        )}
+
+        {user && isVerifiedDoctor && activeTab === "patients" && (
+          <section className={`${CARD} flex flex-col gap-3 p-5`}>
+            <div>
+              <h2 className="text-base font-bold">My Patients</h2>
+              <p className="mt-0.5 text-xs text-muted">
+                Patients who have granted or received your medical records
+                access requests.
+              </p>
+            </div>
+            {doctorPatients.length === 0 ? (
+              <p className="rounded-2xl border border-border/60 bg-background/60 p-6 text-center text-sm text-muted">
+                No patient record grants yet. Request access from any
+                patient&apos;s chat or profile.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-2.5">
+                {doctorPatients.map((patient) => (
+                  <div
+                    key={patient.patientUid}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/60 bg-background/60 px-4 py-3"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-bold text-foreground">
+                        {patient.name}
+                      </p>
+                      <p className="text-xs text-muted">
+                        {patient.username ? `@${patient.username} · ` : ""}
+                        Status:{" "}
+                        <span className="font-semibold capitalize text-primary">
+                          {patient.status}
+                        </span>
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <DoctorRecordAccessButton
+                        patientUid={patient.patientUid}
+                        patientName={patient.name}
+                        compact
+                      />
+                      <Link
+                        href={`/chat/${encodeURIComponent(patient.patientUid)}`}
+                        className="rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-accent"
+                      >
+                        Chat
+                      </Link>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {user && activeTab === "mine" && (
           <section
             aria-labelledby="records-privacy-heading"
             className={`${CARD} flex flex-col gap-3 p-4`}
@@ -401,6 +542,40 @@ export default function RecordsPage() {
                   ))}
               </div>
             )}
+            {auditLogs.length > 0 && (
+              <div className="flex flex-col gap-2 border-t border-border/60 pt-3">
+                <p className="flex items-center gap-1.5 text-xs font-bold text-foreground">
+                  <Clock className="size-3.5 text-primary" />
+                  Recent Doctor Access Log
+                </p>
+                <ul className="flex flex-col gap-1.5 text-xs text-muted">
+                  {auditLogs.slice(0, 6).map((log) => (
+                    <li
+                      key={log.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-background/60 px-3 py-2"
+                    >
+                      <span>
+                        <strong className="text-foreground">
+                          Dr. {log.doctorName}
+                        </strong>{" "}
+                        viewed{" "}
+                        <strong className="text-foreground">
+                          {log.recordTitle}
+                        </strong>
+                      </span>
+                      <span className="text-[11px] tabular-nums">
+                        {log.at
+                          ? new Date(log.at).toLocaleString(undefined, {
+                              dateStyle: "short",
+                              timeStyle: "short",
+                            })
+                          : ""}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </section>
         )}
 
@@ -413,18 +588,39 @@ export default function RecordsPage() {
           </div>
         )}
 
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted" />
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search reports"
-            className="h-12 w-full rounded-full border border-border bg-surface pl-11 pr-4 text-sm outline-none focus:border-primary"
-          />
-        </div>
+        {activeTab === "mine" && (
+          <>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted" />
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search reports"
+                className="h-12 w-full rounded-full border border-border bg-surface pl-11 pr-4 text-sm outline-none focus:border-primary"
+              />
+            </div>
 
-        {authLoading || loading ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {["All", ...CATEGORIES].map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setCategoryFilter(cat)}
+                  className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                    categoryFilter === cat
+                      ? "bg-primary text-primary-foreground"
+                      : "border border-border bg-surface text-muted hover:text-foreground"
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+
+        {activeTab === "patients" ? null : authLoading || loading ? (
           <div className={`${CARD} p-8 text-center text-sm text-muted`}>
             Loading medical records…
           </div>
@@ -495,14 +691,32 @@ export default function RecordsPage() {
                       {record.category}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(record.id)}
-                    aria-label={`Delete ${record.title}`}
-                    className="rounded-lg p-2 text-muted hover:bg-red-500/10 hover:text-red-600"
-                  >
-                    <Trash2 className="size-4" />
-                  </button>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditingRecord({
+                          id: record.id,
+                          title: record.title || "",
+                          category: record.category || "Lab analysis",
+                          recordDate: record.recordDate || today,
+                          notes: record.notes || "",
+                        })
+                      }
+                      aria-label={`Edit ${record.title}`}
+                      className="rounded-lg p-2 text-muted hover:bg-accent hover:text-foreground"
+                    >
+                      <Pencil className="size-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(record.id)}
+                      aria-label={`Delete ${record.title}`}
+                      className="rounded-lg p-2 text-muted hover:bg-red-500/10 hover:text-red-600"
+                    >
+                      <Trash2 className="size-4" />
+                    </button>
+                  </div>
                 </div>
                 <p className="text-xs text-muted">
                   Report date: {record.recordDate}
@@ -673,6 +887,108 @@ export default function RecordsPage() {
                 className="h-12 rounded-full bg-primary text-sm font-bold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {saving ? "Saving report…" : "Save report"}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {editingRecord && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+          <button
+            type="button"
+            onClick={() => !savingEdit && setEditingRecord(null)}
+            aria-label="Close edit dialog"
+            className="absolute inset-0 cursor-default"
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="edit-record-title"
+            className="relative z-10 max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-border bg-surface p-6 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h2 id="edit-record-title" className="text-lg font-bold">
+                Edit report details
+              </h2>
+              <button
+                type="button"
+                disabled={savingEdit}
+                onClick={() => setEditingRecord(null)}
+                aria-label="Close"
+                className="rounded-lg p-2 text-muted hover:bg-accent"
+              >
+                <X className="size-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveEdit} className="mt-5 flex flex-col gap-4">
+              <label className="flex flex-col gap-1.5 text-xs font-semibold text-muted">
+                Report title *
+                <input
+                  value={editingRecord.title}
+                  onChange={(e) =>
+                    setEditingRecord((c) => ({ ...c, title: e.target.value }))
+                  }
+                  maxLength={100}
+                  required
+                  className="h-12 rounded-xl border border-border bg-background px-3 text-sm text-foreground outline-none focus:border-primary"
+                />
+              </label>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="flex flex-col gap-1.5 text-xs font-semibold text-muted">
+                  Category *
+                  <select
+                    value={editingRecord.category}
+                    onChange={(e) =>
+                      setEditingRecord((c) => ({
+                        ...c,
+                        category: e.target.value,
+                      }))
+                    }
+                    className="h-12 rounded-xl border border-border bg-background px-3 text-sm text-foreground outline-none focus:border-primary"
+                  >
+                    {CATEGORIES.map((category) => (
+                      <option key={category} value={category}>
+                        {category}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex flex-col gap-1.5 text-xs font-semibold text-muted">
+                  Report date *
+                  <input
+                    type="date"
+                    value={editingRecord.recordDate}
+                    max={today || undefined}
+                    onChange={(e) =>
+                      setEditingRecord((c) => ({
+                        ...c,
+                        recordDate: e.target.value,
+                      }))
+                    }
+                    required
+                    className="h-12 rounded-xl border border-border bg-background px-3 text-sm text-foreground outline-none focus:border-primary"
+                  />
+                </label>
+              </div>
+              <label className="flex flex-col gap-1.5 text-xs font-semibold text-muted">
+                Notes
+                <textarea
+                  value={editingRecord.notes}
+                  onChange={(e) =>
+                    setEditingRecord((c) => ({ ...c, notes: e.target.value }))
+                  }
+                  maxLength={500}
+                  rows={3}
+                  className="resize-none rounded-xl border border-border bg-background px-3 py-2.5 text-sm text-foreground outline-none focus:border-primary"
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={savingEdit}
+                className="h-12 rounded-full bg-primary text-sm font-bold text-primary-foreground disabled:opacity-60"
+              >
+                {savingEdit ? "Saving…" : "Save changes"}
               </button>
             </form>
           </div>

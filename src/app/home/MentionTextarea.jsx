@@ -29,10 +29,15 @@ export default function MentionTextarea({
   const textareaRef = useRef(null);
   const [cursor, setCursor] = useState(value.length);
   const [suggestions, setSuggestions] = useState([]);
+  const [activeIndex, setActiveIndex] = useState(0);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState("");
   const activeMention = getActiveMention(value, cursor);
   const query = activeMention?.query || "";
+
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [suggestions.length, query]);
 
   useEffect(() => {
     if (query.length < 2) {
@@ -77,8 +82,9 @@ export default function MentionTextarea({
     const prefix = value.slice(0, activeMention.start);
     const suffix = value.slice(cursor);
     const inserted = `@${user.username} `;
-    const nextValue = `${prefix}${inserted}${suffix}`;
-    const nextCursor = prefix.length + inserted.length;
+    const combined = `${prefix}${inserted}${suffix}`;
+    const nextValue = combined.slice(0, maxLength);
+    const nextCursor = Math.min(prefix.length + inserted.length, nextValue.length);
 
     onChange(nextValue);
     setCursor(nextCursor);
@@ -87,6 +93,27 @@ export default function MentionTextarea({
       textareaRef.current?.focus();
       textareaRef.current?.setSelectionRange(nextCursor, nextCursor);
     });
+  }
+
+  function handleKeyDown(event) {
+    if (!activeMention || suggestions.length === 0) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setActiveIndex((prev) => (prev + 1) % suggestions.length);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setActiveIndex(
+        (prev) => (prev - 1 + suggestions.length) % suggestions.length,
+      );
+    } else if (event.key === "Enter" || event.key === "Tab") {
+      const selected = suggestions[activeIndex];
+      if (selected) {
+        event.preventDefault();
+        selectMention(selected);
+      }
+    } else if (event.key === "Escape") {
+      setSuggestions([]);
+    }
   }
 
   return (
@@ -98,6 +125,7 @@ export default function MentionTextarea({
           onChange(event.target.value);
           updateCursor(event);
         }}
+        onKeyDown={handleKeyDown}
         onSelect={updateCursor}
         maxLength={maxLength}
         rows={rows}
@@ -125,15 +153,18 @@ export default function MentionTextarea({
           {!searching && !searchError && suggestions.length === 0 && (
             <p className="px-3 py-2 text-xs text-muted">No people found.</p>
           )}
-          {suggestions.map((user) => (
+          {suggestions.map((user, idx) => (
             <button
               key={user.uid}
               type="button"
               role="option"
-              aria-selected="false"
+              aria-selected={idx === activeIndex}
               onMouseDown={(event) => event.preventDefault()}
+              onMouseEnter={() => setActiveIndex(idx)}
               onClick={() => selectMention(user)}
-              className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left hover:bg-accent"
+              className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left transition ${
+                idx === activeIndex ? "bg-accent" : "hover:bg-accent"
+              }`}
             >
               <span className="min-w-0 flex-1 truncate text-sm font-semibold">
                 {user.name || user.username}

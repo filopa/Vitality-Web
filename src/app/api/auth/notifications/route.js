@@ -78,6 +78,26 @@ export async function GET(request) {
                 typeof notification.parentCommentId === "string"
                   ? notification.parentCommentId
                   : "",
+              patientUid:
+                typeof notification.patientUid === "string"
+                  ? notification.patientUid
+                  : "",
+              doctorUid:
+                typeof notification.doctorUid === "string"
+                  ? notification.doctorUid
+                  : "",
+              action:
+                typeof notification.action === "string"
+                  ? notification.action
+                  : "",
+              requesterUid:
+                typeof notification.requesterUid === "string"
+                  ? notification.requesterUid
+                  : "",
+              relationship:
+                typeof notification.relationship === "string"
+                  ? notification.relationship
+                  : "",
               message:
                 typeof notification.message === "string"
                   ? notification.message

@@ -65,11 +65,11 @@ function PostMedia({ post }) {
 
   if (post.media?.provider === "bunny" && post.media.embedUrl) {
     return (
-      <div className="relative mx-auto aspect-[9/16] max-h-[75dvh] w-full max-w-[420px] overflow-hidden bg-black sm:rounded-xl">
+      <div className="relative mx-auto aspect-video max-h-[75dvh] w-full overflow-hidden bg-black">
         <iframe
           src={post.media.embedUrl}
           title={`${authorName}'s video`}
-          className="absolute inset-0 size-full"
+          className="absolute inset-0 size-full border-0"
           loading="lazy"
           allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
           allowFullScreen
@@ -81,14 +81,15 @@ function PostMedia({ post }) {
 
   if (post.media?.provider === "b2" && post.media.publicUrl) {
     return (
-      <div className="relative mx-auto aspect-[4/3] max-h-[640px] w-full overflow-hidden bg-background">
+      <div className="w-full overflow-hidden bg-black/5 dark:bg-white/5">
         <Image
           src={post.media.publicUrl}
           alt={`Image shared by ${authorName}`}
-          fill
+          width={1200}
+          height={900}
           sizes="(min-width: 640px) 600px, 100vw"
           unoptimized
-          className="object-contain"
+          className="block h-auto max-h-[600px] w-full object-cover"
         />
       </div>
     );
@@ -149,9 +150,9 @@ export default function Post({
   const [reportPending, setReportPending] = useState(false);
   const optionsRef = useRef(null);
   const hasManagementOptions = Boolean(onEdit || onArchive || onDelete);
-  const canReportPost = Boolean(user && post.uid !== user.uid);
   const targetUid = post.interactionUid || post.uid;
   const targetPostId = post.interactionPostId || post.id;
+  const canReportPost = Boolean(user && targetUid !== user.uid);
   const authorName =
     post.author?.name || post.author?.username || "Vitality Member";
   const profileHref = getProfileHref(post.uid, currentUid);

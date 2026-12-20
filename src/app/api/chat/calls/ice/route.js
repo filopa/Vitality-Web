@@ -1,9 +1,12 @@
 import { createHmac } from "node:crypto";
 import { authenticate, fail, ok } from "@/lib/server/api";
+import { checkRateLimit } from "@/lib/server/rate-limit";
 
 const DEFAULT_STUN_URLS = [
   "stun:stun.l.google.com:19302",
   "stun:stun1.l.google.com:19302",
+  "stun:stun2.l.google.com:19302",
+  "stun:stun.cloudflare.com:3478",
 ];
 
 async function getCloudflareTurnServers() {
@@ -22,6 +25,7 @@ async function getCloudflareTurnServers() {
         },
         body: JSON.stringify({ ttl: 3600 }),
         cache: "no-store",
+        signal: AbortSignal.timeout(8_000),
       },
     );
     if (!response.ok) {
@@ -37,9 +41,7 @@ async function getCloudflareTurnServers() {
       : data?.iceServers
         ? [data.iceServers]
         : [];
-    return servers.filter(
-      (server) => server && (server.urls || server.url),
-    );
+    return servers.filter((server) => server && (server.urls || server.url));
   } catch (error) {
     console.error("Cloudflare TURN credential error:", error);
     return [];
@@ -49,6 +51,20 @@ async function getCloudflareTurnServers() {
 export async function GET(request) {
   const { decoded, error } = await authenticate(request);
   if (error) return error;
+
+  const rateLimit = await checkRateLimit({
+    bucket: "calls-ice",
+    identifier: decoded.uid,
+    limit: 30,
+    windowMs: 60 * 1000,
+  });
+  if (!rateLimit.allowed) {
+    return fail(
+      429,
+      "RATE_LIMITED",
+      "Too many call setup requests. Please wait a moment.",
+    );
+  }
 
   const turnUrls = String(process.env.TURN_URLS || "")
     .split(",")
@@ -67,6 +83,7 @@ export async function GET(request) {
   }
 
   const iceServers = [{ urls: DEFAULT_STUN_URLS }];
+  let hasTurn = false;
 
   if (turnUrls.length) {
     const expiresAt = Math.floor(Date.now() / 1000) + 3600;
@@ -75,12 +92,17 @@ export async function GET(request) {
       .update(username)
       .digest("base64");
     iceServers.push({ urls: turnUrls, username, credential });
+    hasTurn = true;
   } else {
     const cfServers = await getCloudflareTurnServers();
     if (cfServers.length) {
       iceServers.push(...cfServers);
+      hasTurn = cfServers.some((s) => {
+        const list = Array.isArray(s.urls) ? s.urls : [s.urls || s.url || ""];
+        return list.some((u) => /^turns?:/i.test(String(u)));
+      });
     }
   }
 
-  return ok({ iceServers });
+  return ok({ iceServers, hasTurn });
 }

@@ -6,8 +6,17 @@ export default function robots() {
       {
         userAgent: "*",
         allow: "/",
-        // Private / app-only routes
-        disallow: ["/api/", "/home", "/home","/complete-profile"],
+        disallow: [
+          "/api/",
+          "/admin",
+          "/home",
+          "/chat",
+          "/records",
+          "/notifications",
+          "/settings",
+          "/profile/edit",
+          "/complete-profile",
+        ],
       },
     ],
     sitemap: `${SITE.url}/sitemap.xml`,

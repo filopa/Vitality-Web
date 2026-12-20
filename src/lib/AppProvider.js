@@ -21,6 +21,7 @@ const AppContext = createContext(null);
 
 export const AppProvider = ({ children }) => {
   const [user, setUser] = useState(null);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
   const [userData, setUserData] = useState(null);
   const [profileError, setProfileError] = useState(null);
@@ -57,8 +58,15 @@ export const AppProvider = ({ children }) => {
 
   useEffect(() => {
     const savedTheme = window.localStorage.getItem("theme");
+    const prefersDark =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-color-scheme: dark)").matches;
     const initialTheme =
-      savedTheme === "light" || savedTheme === "dark" ? savedTheme : "light";
+      savedTheme === "light" || savedTheme === "dark"
+        ? savedTheme
+        : prefersDark
+          ? "dark"
+          : "light";
     document.documentElement.dataset.theme = initialTheme;
   }, []);
 
@@ -84,6 +92,7 @@ export const AppProvider = ({ children }) => {
             unsubscribeFollowing = () => {};
 
             setUser(firebaseUser);
+            setIsAdmin(false);
             setUserData(null);
             setProfileError(null);
             setFollowers({});
@@ -94,6 +103,15 @@ export const AppProvider = ({ children }) => {
               setLoading(false);
               return;
             }
+
+            firebaseUser
+              .getIdTokenResult()
+              .then((res) => {
+                if (active && auth.currentUser?.uid === firebaseUser.uid) {
+                  setIsAdmin(res?.claims?.admin === true);
+                }
+              })
+              .catch(() => {});
 
             unsubscribeUser = onValue(
               ref(rtdb, `users/${firebaseUser.uid}`),
@@ -164,6 +182,7 @@ export const AppProvider = ({ children }) => {
     <AppContext.Provider
       value={{
         user,
+        isAdmin,
         loading,
         userData,
         profileError,

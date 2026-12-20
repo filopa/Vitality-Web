@@ -2,7 +2,7 @@
 
 /**
  * Generates subtle, pleasant call tones using Web Audio API (no external audio files).
- * Gracefully no-ops when the browser blocks autoplay before a user gesture.
+ * Resumes automatically on the first user gesture when the browser initially suspends autoplay.
  */
 export function startCallTone(mode = "outgoing") {
   if (typeof window === "undefined") return () => {};
@@ -12,6 +12,7 @@ export function startCallTone(mode = "outgoing") {
   let ctx;
   let stopped = false;
   let timerId = null;
+  let subTimerId = null;
 
   try {
     ctx = new AudioCtx();
@@ -19,10 +20,20 @@ export function startCallTone(mode = "outgoing") {
     return () => {};
   }
 
+  const unlockAudio = () => {
+    if (stopped || !ctx) return;
+    if (ctx.state === "suspended") {
+      ctx.resume().catch(() => {});
+    }
+  };
+  window.addEventListener("pointerdown", unlockAudio, { passive: true });
+  window.addEventListener("keydown", unlockAudio, { passive: true });
+
   function playBurst(freqA, freqB, durationSec, volume) {
     if (stopped || !ctx) return;
     if (ctx.state === "suspended") {
       ctx.resume().catch(() => {});
+      return;
     }
     const now = ctx.currentTime;
     const gain = ctx.createGain();
@@ -45,13 +56,12 @@ export function startCallTone(mode = "outgoing") {
   function ringCycle() {
     if (stopped) return;
     if (mode === "incoming") {
-      // Gentle double-chime for incoming calls
       playBurst(523.25, 659.25, 0.28, 0.07);
-      setTimeout(() => {
+      subTimerId = window.setTimeout(() => {
+        subTimerId = null;
         if (!stopped) playBurst(587.33, 783.99, 0.32, 0.07);
       }, 340);
     } else {
-      // Subtle classic ringback pulse for outgoing calls
       playBurst(440, 480, 0.85, 0.045);
     }
   }
@@ -61,7 +71,10 @@ export function startCallTone(mode = "outgoing") {
 
   return () => {
     stopped = true;
+    window.removeEventListener("pointerdown", unlockAudio);
+    window.removeEventListener("keydown", unlockAudio);
     if (timerId !== null) window.clearInterval(timerId);
+    if (subTimerId !== null) window.clearTimeout(subTimerId);
     if (ctx && ctx.state !== "closed") {
       ctx.close().catch(() => {});
     }

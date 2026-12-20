@@ -17,6 +17,7 @@ self.addEventListener("push", (event) => {
         icon: notification.icon || "/vitality-icon-192.png",
         badge: "/vitality-icon-192.png",
         tag: notification.tag || "vitality-incoming-call",
+        requireInteraction: true,
         data: {
           url: payload.data?.url || "/chat",
           callId:
@@ -41,7 +42,7 @@ self.addEventListener("notificationclick", (event) => {
   event.waitUntil(
     self.clients
       .matchAll({ type: "window", includeUncontrolled: true })
-      .then((windowClients) => {
+      .then(async (windowClients) => {
         const client = windowClients.find(
           (windowClient) =>
             new URL(windowClient.url).origin === self.location.origin,
@@ -53,8 +54,11 @@ self.addEventListener("notificationclick", (event) => {
               callId: event.notification.data.callId,
             });
           }
-          const navigation = client.navigate(targetUrl.href);
-          return navigation.then((windowClient) => windowClient?.focus());
+          try {
+            return await client.focus();
+          } catch {
+            // Fall through to openWindow if focus fails on mobile PWA
+          }
         }
         return self.clients.openWindow(targetUrl.href);
       }),

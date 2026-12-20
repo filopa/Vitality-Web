@@ -234,7 +234,7 @@ export default function DoctorAchievementsView() {
                     type="button"
                     disabled={reviewingId === key}
                     onClick={() => reviewAchievement(entry, "approve")}
-                    className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-white transition hover:opacity-90 disabled:opacity-60"
+                    className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 disabled:opacity-60"
                   >
                     <CheckCircle2 className="size-4" />
                     {reviewingId === key ? "Saving…" : "Approve"}

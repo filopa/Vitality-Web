@@ -59,14 +59,26 @@ export function signTusUpload(videoId, now = Date.now()) {
   };
 }
 
-export function getBunnyEmbedUrl(videoId) {
+const BUNNY_EMBED_BUCKET_SECONDS = 6 * 60 * 60;
+
+export function getBunnyEmbedUrl(videoId, { requireSigned = false } = {}) {
   const libraryId = process.env.BUNNY_STREAM_LIBRARY_ID;
   if (!libraryId) throw new Error("Bunny Stream library ID is missing.");
   const embedUrl = `https://player.mediadelivery.net/embed/${libraryId}/${videoId}`;
-  const securityKey = process.env.BUNNY_STREAM_SECURITY_KEY;
-  if (!securityKey) return embedUrl;
+  const securityKey = process.env.BUNNY_STREAM_SECURITY_KEY?.trim();
+  if (!securityKey) {
+    if (requireSigned && process.env.NODE_ENV === "production") {
+      return null;
+    }
+    return embedUrl;
+  }
 
-  const expires = Math.floor(Date.now() / 1000) + BUNNY_EMBED_TOKEN_TTL_SECONDS;
+  // Align expiry to fixed 6-hour windows so the signed embed URL stays stable
+  // across periodic feed/chat polls instead of reloading playing video iframes.
+  const nowSec = Math.floor(Date.now() / 1000);
+  const bucketEnd =
+    Math.ceil(nowSec / BUNNY_EMBED_BUCKET_SECONDS) * BUNNY_EMBED_BUCKET_SECONDS;
+  const expires = bucketEnd + BUNNY_EMBED_TOKEN_TTL_SECONDS;
   const token = createHash("sha256")
     .update(`${securityKey}${videoId}${expires}`)
     .digest("hex");

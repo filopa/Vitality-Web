@@ -1,7 +1,5 @@
-import { notFound } from "next/navigation";
+import { redirect } from "next/navigation";
 
-export const instant = false;
-
-export default function ConsultationPage() {
-  notFound();
+export default function ConsultationDetailRedirect() {
+  redirect("/consultations");
 }

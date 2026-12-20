@@ -56,7 +56,7 @@ export const UPLOAD_KINDS = {
     maxSize: 20 * MB,
   },
   "chat-media": {
-    provider: "b2",
+    provider: "b2-private",
     prefix: "chat-media",
     types: CHAT_MEDIA_TYPES,
     maxSize: 25 * MB,

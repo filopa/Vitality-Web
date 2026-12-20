@@ -1,7 +1,15 @@
 "use client";
 
 import { onValue, ref } from "firebase/database";
-import { Mic, MicOff, Phone, PhoneOff, Video, VideoOff } from "lucide-react";
+import {
+  Mic,
+  MicOff,
+  Phone,
+  PhoneOff,
+  RefreshCw,
+  Video,
+  VideoOff,
+} from "lucide-react";
 import Image from "next/image";
 import {
   createContext,
@@ -107,13 +115,17 @@ function CallOverlay({
   remoteStream,
   callError,
   starting,
+  reconnecting,
+  canReconnect,
   microphoneEnabled,
   cameraEnabled,
   onAccept,
   onEnd,
+  onReconnect,
   onToggleMicrophone,
   onToggleCamera,
 }) {
+  const dialogRef = useRef(null);
   const localVideoRef = useRef(null);
   const remoteVideoRef = useRef(null);
   const remoteAudioRef = useRef(null);
@@ -122,6 +134,21 @@ function CallOverlay({
   const [avatarFailed, setAvatarFailed] = useState(false);
   const isIncoming = call.direction === "incoming" && call.status === "ringing";
   const isVideo = call.mode === "video";
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return undefined;
+    if (!dialog.open) {
+      try {
+        dialog.showModal();
+      } catch {
+        dialog.setAttribute("open", "");
+      }
+    }
+    return () => {
+      if (dialog.open) dialog.close();
+    };
+  }, []);
 
   useEffect(() => {
     const element = localVideoRef.current;
@@ -163,11 +190,11 @@ function CallOverlay({
   }, [call.connectedAt, call.status]);
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
+    <dialog
+      ref={dialogRef}
       aria-label={`${isVideo ? "Video" : "Audio"} call with ${call.peerName}`}
-      className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/95 p-4 text-white"
+      onCancel={(event) => event.preventDefault()}
+      className="fixed inset-0 z-[210] m-0 flex h-dvh max-h-none w-screen max-w-none items-center justify-center border-0 bg-slate-950/95 p-4 text-white backdrop:bg-slate-950/95"
     >
       <div className="relative flex h-full max-h-[900px] w-full max-w-5xl flex-col items-center justify-center overflow-hidden rounded-3xl bg-slate-900">
         {isVideo && remoteStream ? (
@@ -260,9 +287,25 @@ function CallOverlay({
             )}
 
             {callError && (
-              <p role="alert" className="text-center text-sm text-red-200">
-                {callError}
-              </p>
+              <div className="flex flex-col items-center gap-2">
+                <p role="alert" className="max-w-md text-center text-sm text-red-200">
+                  {callError}
+                </p>
+                {canReconnect && !isIncoming && (
+                  <button
+                    type="button"
+                    disabled={reconnecting}
+                    onClick={onReconnect}
+                    className="inline-flex items-center gap-2 rounded-full bg-white/15 px-4 py-1.5 text-xs font-semibold text-white transition hover:bg-white/25 disabled:opacity-50"
+                  >
+                    <RefreshCw
+                      size={14}
+                      className={reconnecting ? "animate-spin" : ""}
+                    />
+                    {reconnecting ? "Reconnecting..." : "Retry connection"}
+                  </button>
+                )}
+              </div>
             )}
 
             <div className="flex items-center justify-center gap-4">
@@ -342,7 +385,7 @@ function CallOverlay({
           </div>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }
 
@@ -356,11 +399,15 @@ export default function CallProvider({ children }) {
   const [microphoneEnabled, setMicrophoneEnabled] = useState(true);
   const [cameraEnabled, setCameraEnabled] = useState(true);
   const [starting, setStarting] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
+  const [canReconnect, setCanReconnect] = useState(false);
   const peerConnectionRef = useRef(null);
   const localStreamRef = useRef(null);
   const remoteStreamRef = useRef(null);
   const callIdRef = useRef(null);
   const localCandidateQueueRef = useRef([]);
+  const localFlushTimerRef = useRef(null);
+  const localFlushInFlightRef = useRef(false);
   const remoteCandidateQueueRef = useRef([]);
   const remoteCandidateIdsRef = useRef(new Set());
   const remoteDescriptionSetRef = useRef(false);
@@ -373,6 +420,11 @@ export default function CallProvider({ children }) {
   const startInProgressRef = useRef(false);
   const acceptingRef = useRef(false);
   const subscribedUidRef = useRef(null);
+  const hasTurnRef = useRef(false);
+  const iceRestartAttemptsRef = useRef(0);
+  const disconnectTimerRef = useRef(null);
+  const handledRenegotiationSeqRef = useRef(0);
+  const callDirectionRef = useRef(null);
 
   const stopCallMedia = useCallback(() => {
     peerConnectionRef.current?.close();
@@ -390,8 +442,18 @@ export default function CallProvider({ children }) {
     (clearError = true) => {
       for (const unsubscribe of callSubscriptionsRef.current) unsubscribe();
       callSubscriptionsRef.current = [];
+      if (localFlushTimerRef.current) {
+        clearTimeout(localFlushTimerRef.current);
+        localFlushTimerRef.current = null;
+      }
+      if (disconnectTimerRef.current) {
+        clearTimeout(disconnectTimerRef.current);
+        disconnectTimerRef.current = null;
+      }
+      localFlushInFlightRef.current = false;
       stopCallMedia();
       callIdRef.current = null;
+      callDirectionRef.current = null;
       localCandidateQueueRef.current = [];
       remoteCandidateQueueRef.current = [];
       remoteCandidateIdsRef.current.clear();
@@ -399,8 +461,12 @@ export default function CallProvider({ children }) {
       remoteDescriptionPendingRef.current = false;
       locallyAcceptedCallIdRef.current = null;
       localCandidatesReadyRef.current = false;
+      iceRestartAttemptsRef.current = 0;
+      handledRenegotiationSeqRef.current = 0;
       setCall(null);
       setStarting(false);
+      setReconnecting(false);
+      setCanReconnect(false);
       setMicrophoneEnabled(true);
       setCameraEnabled(true);
       if (clearError) setCallError("");
@@ -415,23 +481,48 @@ export default function CallProvider({ children }) {
     });
   }, []);
 
-  const sendCandidate = useCallback(
-    async (callId, candidate) => {
-      await sendCallAction(callId, { action: "candidate", candidate });
+  const flushLocalCandidates = useCallback(
+    async (callId) => {
+      localCandidatesReadyRef.current = true;
+      if (!callId || localFlushInFlightRef.current) return;
+      if (!localCandidateQueueRef.current.length) return;
+
+      localFlushInFlightRef.current = true;
+      try {
+        while (
+          localCandidateQueueRef.current.length > 0 &&
+          callIdRef.current === callId &&
+          localCandidatesReadyRef.current
+        ) {
+          const batch = localCandidateQueueRef.current.splice(0, 20);
+          try {
+            await sendCallAction(callId, {
+              action: "candidates",
+              candidates: batch,
+            });
+          } catch (error) {
+            if (STALE_CALL_ERROR_CODES.has(error?.code)) break;
+            localCandidateQueueRef.current.unshift(...batch);
+            console.error("Could not send ICE candidate batch:", error);
+            break;
+          }
+        }
+      } finally {
+        localFlushInFlightRef.current = false;
+      }
     },
     [sendCallAction],
   );
 
-  const flushLocalCandidates = useCallback(
-    async (callId) => {
-      localCandidatesReadyRef.current = true;
-      while (localCandidateQueueRef.current.length > 0) {
-        const candidate = localCandidateQueueRef.current[0];
-        await sendCandidate(callId, candidate);
-        localCandidateQueueRef.current.shift();
-      }
+  const scheduleLocalCandidateFlush = useCallback(
+    (callId) => {
+      if (localFlushTimerRef.current) return;
+      localFlushTimerRef.current = setTimeout(() => {
+        localFlushTimerRef.current = null;
+        flushLocalCandidates(callId).catch(() => {});
+      }, 150);
     },
-    [sendCandidate],
+    [flushLocalCandidates],
   );
 
   const flushRemoteCandidates = useCallback(async () => {
@@ -439,13 +530,53 @@ export default function CallProvider({ children }) {
     if (!connection || !remoteDescriptionSetRef.current) return;
     const candidates = remoteCandidateQueueRef.current.splice(0);
     for (const candidate of candidates) {
-      await connection.addIceCandidate(new RTCIceCandidate(candidate));
+      if (!candidate?.candidate) continue;
+      try {
+        await connection.addIceCandidate(new RTCIceCandidate(candidate));
+      } catch (error) {
+        // Ignore individual malformed/mDNS candidates so valid srflx/relay candidates still apply.
+        console.warn("Skipping incompatible remote ICE candidate:", error);
+      }
     }
   }, []);
 
+  const triggerIceRestart = useCallback(async () => {
+    const connection = peerConnectionRef.current;
+    const callId = callIdRef.current;
+    if (!connection || !callId || connection.signalingState !== "stable") {
+      return;
+    }
+    setReconnecting(true);
+    setCanReconnect(false);
+    setCallError("Reconnecting call...");
+    try {
+      if (typeof connection.restartIce === "function") {
+        connection.restartIce();
+      }
+      const offer = await connection.createOffer({ iceRestart: true });
+      await connection.setLocalDescription(offer);
+      await sendCallAction(callId, {
+        action: "reoffer",
+        offer: connection.localDescription.toJSON(),
+      });
+    } catch (error) {
+      console.error("ICE restart failed:", error);
+      setReconnecting(false);
+      setCanReconnect(true);
+      setCallError(
+        hasTurnRef.current
+          ? "The call connection failed. Check your network and try again."
+          : "Direct connection failed across these networks. Try switching to Wi-Fi or ask an admin to enable TURN relay.",
+      );
+    }
+  }, [sendCallAction]);
+
   const createPeerConnection = useCallback(
     (iceServers, stream) => {
-      const connection = new RTCPeerConnection({ iceServers });
+      const connection = new RTCPeerConnection({
+        iceServers,
+        iceCandidatePoolSize: 4,
+      });
       peerConnectionRef.current = connection;
       stream.getTracks().forEach((track) => {
         connection.addTrack(track, stream);
@@ -459,17 +590,10 @@ export default function CallProvider({ children }) {
         }
         const candidate = event.candidate.toJSON();
         const callId = callIdRef.current;
-        if (!callId || !localCandidatesReadyRef.current) {
-          localCandidateQueueRef.current.push(candidate);
-          return;
+        localCandidateQueueRef.current.push(candidate);
+        if (callId && localCandidatesReadyRef.current) {
+          scheduleLocalCandidateFlush(callId);
         }
-        sendCandidate(callId, candidate).catch((error) => {
-          if (!localCandidateQueueRef.current.includes(candidate)) {
-            localCandidateQueueRef.current.push(candidate);
-          }
-          console.error("Could not send an ICE candidate:", error);
-          setCallError(error.message || "Could not connect the call.");
-        });
       };
       connection.ontrack = (event) => {
         const tracks = remoteStreamRef.current
@@ -489,6 +613,13 @@ export default function CallProvider({ children }) {
         setRemoteStream(nextStream);
       };
       const markConnected = () => {
+        if (disconnectTimerRef.current) {
+          clearTimeout(disconnectTimerRef.current);
+          disconnectTimerRef.current = null;
+        }
+        iceRestartAttemptsRef.current = 0;
+        setReconnecting(false);
+        setCanReconnect(false);
         setCallError("");
         setCall((current) =>
           current
@@ -500,13 +631,29 @@ export default function CallProvider({ children }) {
             : current,
         );
       };
+      const handleIceFailure = () => {
+        if (peerConnectionRef.current !== connection) return;
+        if (
+          callDirectionRef.current === "outgoing" &&
+          iceRestartAttemptsRef.current < 2
+        ) {
+          iceRestartAttemptsRef.current += 1;
+          triggerIceRestart();
+          return;
+        }
+        setReconnecting(false);
+        setCanReconnect(true);
+        setCallError(
+          hasTurnRef.current
+            ? "The call connection failed. Check your network and try again."
+            : "Direct connection failed across these networks. Try switching to the same Wi-Fi or ask an admin to enable TURN relay.",
+        );
+      };
       connection.onconnectionstatechange = () => {
         if (connection.connectionState === "connected") {
           markConnected();
         } else if (connection.connectionState === "failed") {
-          setCallError(
-            "The call connection failed. Check your network and try again.",
-          );
+          handleIceFailure();
         }
       };
       connection.oniceconnectionstatechange = () => {
@@ -515,15 +662,25 @@ export default function CallProvider({ children }) {
           connection.iceConnectionState === "completed"
         ) {
           markConnected();
+        } else if (connection.iceConnectionState === "disconnected") {
+          if (!disconnectTimerRef.current) {
+            disconnectTimerRef.current = setTimeout(() => {
+              disconnectTimerRef.current = null;
+              if (
+                peerConnectionRef.current === connection &&
+                connection.iceConnectionState === "disconnected"
+              ) {
+                handleIceFailure();
+              }
+            }, 4000);
+          }
         } else if (connection.iceConnectionState === "failed") {
-          setCallError(
-            "The call connection failed. Check your network and try again.",
-          );
+          handleIceFailure();
         }
       };
       return connection;
     },
-    [sendCandidate],
+    [scheduleLocalCandidateFlush, triggerIceRestart],
   );
 
   const endCall = useCallback(
@@ -534,16 +691,28 @@ export default function CallProvider({ children }) {
         return;
       }
       endingRef.current = true;
-      stopCallMedia();
-      localCandidatesReadyRef.current = false;
-      setCall((current) =>
-        current?.callId === callId ? { ...current, status: "ending" } : current,
-      );
+      const isSoftTimeout = reason === "missed";
+      if (!isSoftTimeout) {
+        stopCallMedia();
+        localCandidatesReadyRef.current = false;
+        setCall((current) =>
+          current?.callId === callId
+            ? { ...current, status: "ending" }
+            : current,
+        );
+      }
       let shouldClearCall = false;
       try {
         const result = await sendCallAction(callId, { action: "end", reason });
         if (TERMINAL_CALL_STATUSES.has(result.status)) {
           shouldClearCall = true;
+        } else if (isSoftTimeout && result.status === CALL_STATUS.ACCEPTED) {
+          // Callee answered right as the ring timer fired; stay in the call!
+          setCall((current) =>
+            current?.callId === callId && current.status === CALL_STATUS.RINGING
+              ? { ...current, status: CALL_STATUS.CONNECTING }
+              : current,
+          );
         } else {
           setCallError(
             "The call is still active on the server. Try ending it again.",
@@ -603,6 +772,8 @@ export default function CallProvider({ children }) {
       setCallError("");
       try {
         const iceConfig = await callRequest("/api/chat/calls/ice");
+        hasTurnRef.current = Boolean(iceConfig.hasTurn);
+        callDirectionRef.current = "outgoing";
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: { echoCancellation: true, noiseSuppression: true },
           video:
@@ -716,6 +887,8 @@ export default function CallProvider({ children }) {
           `/api/chat/calls/${encodeURIComponent(pendingCall.callId)}`,
         ),
       ]);
+      hasTurnRef.current = Boolean(iceConfig.hasTurn);
+      callDirectionRef.current = "incoming";
       if (callData.call.calleeUid !== uid) {
         const error = new Error(
           "This call belongs to a different signed-in account.",
@@ -1018,6 +1191,7 @@ export default function CallProvider({ children }) {
         }
 
         callIdRef.current = callId;
+        callDirectionRef.current = "incoming";
         locallyAcceptedCallIdRef.current = null;
         setCallError("");
         setCall({
@@ -1025,8 +1199,12 @@ export default function CallProvider({ children }) {
           ...canonicalCall,
           callId,
           peerUid: canonicalCall.callerUid,
-          peerName: indexEntry?.peerName || "Vitality Member",
-          peerAvatar: indexEntry?.peerAvatar || "",
+          peerName:
+            canonicalCall.callerName ||
+            indexEntry?.peerName ||
+            "Vitality Member",
+          peerAvatar:
+            canonicalCall.callerAvatar || indexEntry?.peerAvatar || "",
           direction: "incoming",
           status: CALL_STATUS.RINGING,
           localExpiresAt: computeLocalExpiresAt(canonicalCall),
@@ -1247,11 +1425,11 @@ export default function CallProvider({ children }) {
             remoteCandidateQueueRef.current.push(candidate);
             return;
           }
+          if (!candidate?.candidate) return;
           connection
             .addIceCandidate(new RTCIceCandidate(candidate))
             .catch((error) => {
-              console.error("Could not add a remote ICE candidate:", error);
-              setCallError("Could not establish the call connection.");
+              console.warn("Skipping incompatible remote ICE candidate:", error);
             });
         });
       },
@@ -1260,18 +1438,78 @@ export default function CallProvider({ children }) {
         setCallError("Could not receive call connection data.");
       },
     );
+    const renegotiationUnsubscribe = onValue(
+      ref(rtdb, `calls/${callId}/renegotiation`),
+      async (snapshot) => {
+        const data = snapshot.val();
+        const connection = peerConnectionRef.current;
+        if (!data || !connection || !data.seq) return;
+
+        // Remote peer initiated an ICE restart offer -> answer it
+        if (
+          data.fromUid &&
+          data.fromUid !== uid &&
+          data.offer &&
+          !data.answer &&
+          handledRenegotiationSeqRef.current !== data.seq
+        ) {
+          handledRenegotiationSeqRef.current = data.seq;
+          try {
+            await connection.setRemoteDescription(
+              new RTCSessionDescription(data.offer),
+            );
+            const answer = await connection.createAnswer();
+            await connection.setLocalDescription(answer);
+            await sendCallAction(callId, {
+              action: "reanswer",
+              answer: connection.localDescription.toJSON(),
+            });
+          } catch (error) {
+            console.error("Could not handle ICE restart offer:", error);
+          }
+          return;
+        }
+
+        // We initiated an ICE restart offer and peer replied with reanswer -> apply it
+        if (
+          data.fromUid === uid &&
+          data.answer &&
+          handledRenegotiationSeqRef.current !== data.seq
+        ) {
+          handledRenegotiationSeqRef.current = data.seq;
+          try {
+            if (connection.signalingState === "have-local-offer") {
+              await connection.setRemoteDescription(
+                new RTCSessionDescription(data.answer),
+              );
+            }
+          } catch (error) {
+            console.error("Could not apply ICE restart answer:", error);
+          }
+        }
+      },
+    );
     callSubscriptionsRef.current = [
       statusUnsubscribe,
       answerUnsubscribe,
       candidateUnsubscribe,
+      renegotiationUnsubscribe,
     ];
     return () => {
       statusUnsubscribe();
       answerUnsubscribe();
       candidateUnsubscribe();
+      renegotiationUnsubscribe();
       callSubscriptionsRef.current = [];
     };
-  }, [call?.callId, call?.direction, clearCall, flushRemoteCandidates, uid]);
+  }, [
+    call?.callId,
+    call?.direction,
+    clearCall,
+    flushRemoteCandidates,
+    sendCallAction,
+    uid,
+  ]);
 
   useEffect(() => {
     if (call?.status !== "ringing") return undefined;
@@ -1318,6 +1556,31 @@ export default function CallProvider({ children }) {
     return () => window.removeEventListener("online", retryCandidateDelivery);
   }, [call?.callId, flushLocalCandidates]);
 
+  useEffect(() => {
+    if (!call?.callId) return undefined;
+    const activeCallId = call.callId;
+    const handlePageHide = () => {
+      const user = auth.currentUser;
+      if (!user || callIdRef.current !== activeCallId) return;
+      user
+        .getIdToken()
+        .then((token) =>
+          fetch(`/api/chat/calls/${encodeURIComponent(activeCallId)}`, {
+            method: "POST",
+            keepalive: true,
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ action: "end", reason: "ended" }),
+          }),
+        )
+        .catch(() => {});
+    };
+    window.addEventListener("pagehide", handlePageHide);
+    return () => window.removeEventListener("pagehide", handlePageHide);
+  }, [call?.callId]);
+
   useEffect(
     () => () => {
       clearCall();
@@ -1343,10 +1606,13 @@ export default function CallProvider({ children }) {
           remoteStream={remoteStream}
           callError={callError}
           starting={starting}
+          reconnecting={reconnecting}
+          canReconnect={canReconnect}
           microphoneEnabled={microphoneEnabled}
           cameraEnabled={cameraEnabled}
           onAccept={acceptCall}
           onEnd={endCall}
+          onReconnect={triggerIceRestart}
           onToggleMicrophone={toggleMicrophone}
           onToggleCamera={toggleCamera}
         />

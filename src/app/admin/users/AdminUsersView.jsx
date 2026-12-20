@@ -2,6 +2,7 @@
 
 import { Search, ShieldCheck, UserRound, UserRoundX } from "lucide-react";
 import { useState } from "react";
+import ConfirmDialog from "@/app/_components/ui/ConfirmDialog";
 import { authedFetch } from "@/lib/client/api";
 
 export default function AdminUsersView() {
@@ -9,6 +10,7 @@ export default function AdminUsersView() {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(false);
   const [updatingUid, setUpdatingUid] = useState("");
+  const [confirmSuspendUser, setConfirmSuspendUser] = useState(null);
   const [error, setError] = useState("");
   const [searched, setSearched] = useState(false);
 
@@ -40,12 +42,10 @@ export default function AdminUsersView() {
     }
   }
 
-  async function setSuspended(user) {
+  async function setSuspended(user, confirmed = false) {
     const action = user.disabled ? "restore" : "suspend";
-    if (
-      action === "suspend" &&
-      !window.confirm(`Suspend ${user.name}'s account?`)
-    ) {
+    if (action === "suspend" && !confirmed) {
+      setConfirmSuspendUser(user);
       return;
     }
 
@@ -110,7 +110,7 @@ export default function AdminUsersView() {
         <button
           type="submit"
           disabled={loading}
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-white disabled:opacity-60"
+          className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-bold text-primary-foreground disabled:opacity-60"
         >
           <Search size={17} />
           {loading ? "Searching…" : "Search"}
@@ -186,6 +186,24 @@ export default function AdminUsersView() {
           </article>
         ))}
       </section>
+
+      <ConfirmDialog
+        open={Boolean(confirmSuspendUser)}
+        title="Suspend this account?"
+        message={
+          confirmSuspendUser
+            ? `Suspending ${confirmSuspendUser.name}'s account will sign them out and hide their public profile until restored.`
+            : ""
+        }
+        confirmLabel="Suspend account"
+        busy={Boolean(updatingUid)}
+        onConfirm={async () => {
+          const target = confirmSuspendUser;
+          setConfirmSuspendUser(null);
+          if (target) await setSuspended(target, true);
+        }}
+        onCancel={() => setConfirmSuspendUser(null)}
+      />
     </main>
   );
 }

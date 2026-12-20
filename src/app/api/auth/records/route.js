@@ -1,6 +1,10 @@
 import { adminRTDB } from "@/lib/firebase-admin";
 import { authenticate, fail, ok } from "@/lib/server/api";
-import { deleteObject, deletePrivateObject } from "@/lib/server/storage";
+import {
+  deleteObject,
+  deletePrivateObject,
+  getPrivateObjectMetadata,
+} from "@/lib/server/storage";
 import {
   getOwnedKey,
   isOwnedPrivateKey,
@@ -88,7 +92,7 @@ export async function POST(request) {
       "NOTES_TOO_LONG",
       "Notes must be 500 characters or fewer.",
     );
-  if (!["b2-private", "b2"].includes(body.media?.provider))
+  if (body.media?.provider !== "b2-private")
     return fail(400, "FILE_REQUIRED", "Upload a PDF or image for this report.");
 
   const key = typeof body.media.key === "string" ? body.media.key : "";
@@ -101,50 +105,43 @@ export async function POST(request) {
     return fail(upload.error.status, upload.error.code, upload.error.message);
   }
 
-  let storedMedia;
-  if (body.media.provider === "b2-private") {
-    if (!isOwnedPrivateKey(key, "medical-report", decoded.uid)) {
-      return fail(
-        403,
-        "UPLOAD_NOT_OWNED",
-        "That file does not belong to this account.",
-      );
-    }
-    storedMedia = {
-      provider: "b2-private",
-      key,
-      fileName:
-        typeof body.media.fileName === "string"
-          ? body.media.fileName.slice(0, 255)
-          : "Medical report",
-      contentType: upload.contentType,
-      size: upload.size,
-    };
-  } else {
-    const ownedKey = getOwnedKey(
-      body.media.publicUrl,
-      "medical-report",
-      decoded.uid,
+  if (!isOwnedPrivateKey(key, "medical-report", decoded.uid)) {
+    return fail(
+      403,
+      "UPLOAD_NOT_OWNED",
+      "That file does not belong to this account.",
     );
-    if (!ownedKey || key !== ownedKey) {
-      return fail(
-        403,
-        "UPLOAD_NOT_OWNED",
-        "That file does not belong to this account.",
-      );
-    }
-    storedMedia = {
-      provider: "b2",
-      key,
-      publicUrl: body.media.publicUrl,
-      fileName:
-        typeof body.media.fileName === "string"
-          ? body.media.fileName.slice(0, 255)
-          : "Medical report",
-      contentType: upload.contentType,
-      size: upload.size,
-    };
   }
+
+  let verifiedContentType = upload.contentType;
+  let verifiedSize = upload.size;
+  try {
+    const meta = await getPrivateObjectMetadata(key);
+    if (meta?.ContentLength && Number(meta.ContentLength) > 0) {
+      verifiedSize = Number(meta.ContentLength);
+    }
+    if (meta?.ContentType && typeof meta.ContentType === "string") {
+      verifiedContentType = meta.ContentType.split(";")[0].trim();
+    }
+  } catch (metaError) {
+    console.error("Private medical record metadata check failed:", metaError);
+    return fail(
+      400,
+      "UPLOAD_NOT_FOUND",
+      "The uploaded file could not be verified. Please upload it again.",
+    );
+  }
+
+  const storedMedia = {
+    provider: "b2-private",
+    key,
+    fileName:
+      typeof body.media.fileName === "string"
+        ? body.media.fileName.slice(0, 255)
+        : "Medical report",
+    contentType: verifiedContentType,
+    size: verifiedSize,
+  };
 
   const recordRef = adminRTDB.ref(`medicalRecords/${decoded.uid}`).push();
   const record = {
@@ -166,6 +163,71 @@ export async function POST(request) {
     return fail(500, "RECORD_SAVE_FAILED", "Could not save the report.");
   }
   return ok({ record: { id: recordRef.key, ...record } }, 201);
+}
+
+export async function PATCH(request) {
+  const { decoded, error } = await authenticate(request);
+  if (error) return error;
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return fail(400, "BAD_REQUEST", "Invalid request body.");
+  }
+  const id = typeof body?.id === "string" ? body.id : "";
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) {
+    return fail(400, "BAD_REQUEST", "A valid report id is required.");
+  }
+
+  const title = typeof body.title === "string" ? body.title.trim() : "";
+  const category =
+    typeof body.category === "string" ? body.category.trim() : "";
+  const recordDate =
+    typeof body.recordDate === "string" ? body.recordDate.trim() : "";
+  const notes = typeof body.notes === "string" ? body.notes.trim() : "";
+
+  if (!title) return fail(400, "TITLE_REQUIRED", "Enter a report title.");
+  if (title.length > 100) {
+    return fail(
+      400,
+      "TITLE_TOO_LONG",
+      "The title must be 100 characters or fewer.",
+    );
+  }
+  if (!validDate(recordDate)) {
+    return fail(400, "INVALID_DATE", "Enter a valid report date.");
+  }
+  if (!CATEGORIES.has(category)) {
+    return fail(400, "INVALID_CATEGORY", "Select a valid report category.");
+  }
+  if (notes.length > 500) {
+    return fail(
+      400,
+      "NOTES_TOO_LONG",
+      "Notes must be 500 characters or fewer.",
+    );
+  }
+
+  const recordRef = adminRTDB.ref(`medicalRecords/${decoded.uid}/${id}`);
+  try {
+    const snap = await recordRef.get();
+    if (!snap.exists()) {
+      return fail(404, "RECORD_NOT_FOUND", "Medical report not found.");
+    }
+    const updates = {
+      title,
+      category,
+      recordDate,
+      notes,
+      updatedAt: new Date().toISOString(),
+    };
+    await recordRef.update(updates);
+    return ok({ record: { id, ...snap.val(), ...updates } });
+  } catch (err) {
+    console.error("PATCH medical record failed:", err);
+    return fail(500, "RECORD_UPDATE_FAILED", "Could not update the report.");
+  }
 }
 
 export async function DELETE(request) {

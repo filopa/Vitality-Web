@@ -18,8 +18,21 @@
       }
     },
     "publicProfiles": {
-      ".read": true,
+      ".read": false,
       ".indexOn": ["username", "verified"]
+    },
+    "messages": {
+      "$chatId": {
+        ".indexOn": ["time"]
+      }
+    },
+    "blocks": {
+      ".read": false,
+      ".write": false
+    },
+    "recordAccessLogs": {
+      ".read": false,
+      ".write": false
     },
     "calls": {
       ".indexOn": ["callerUid", "calleeUid"],

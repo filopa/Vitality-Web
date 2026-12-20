@@ -5,12 +5,19 @@ import { adminRTDB } from "@/lib/firebase-admin";
 import { runRtdbTransaction } from "@/lib/server/rtdb-transaction";
 
 export function getClientIp(request) {
+  const vercelIp = request.headers.get("x-vercel-forwarded-for");
+  if (vercelIp) {
+    const first = vercelIp.split(",")[0]?.trim();
+    if (first) return first;
+  }
+  const realIp = request.headers.get("x-real-ip")?.trim();
+  if (realIp) return realIp;
   const forwarded = request.headers.get("x-forwarded-for");
   if (forwarded) {
     const first = forwarded.split(",")[0]?.trim();
     if (first) return first;
   }
-  return request.headers.get("x-real-ip")?.trim() || "unknown";
+  return "unknown";
 }
 
 /**
@@ -22,6 +29,7 @@ export async function checkRateLimit({
   identifier,
   limit,
   windowMs,
+  failClosed = false,
 }) {
   const key = createHash("sha256")
     .update(`${bucket}:${identifier}`)
@@ -53,6 +61,9 @@ export async function checkRateLimit({
     };
   } catch (error) {
     console.error(`Rate limit check failed for ${bucket}:`, error);
-    return { allowed: true, retryAfterSeconds: 0 };
+    return {
+      allowed: !failClosed,
+      retryAfterSeconds: failClosed ? Math.ceil(windowMs / 1000) : 0,
+    };
   }
 }

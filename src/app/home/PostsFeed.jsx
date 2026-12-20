@@ -642,6 +642,7 @@ export default function PostsFeed({
   const [error, setError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
   const [composerOpen, setComposerOpen] = useState(false);
+  const [feedFilter, setFeedFilter] = useState("all");
   const [postText, setPostText] = useState("");
   const [postFile, setPostFile] = useState(null);
   const [filePersisting, setFilePersisting] = useState(false);
@@ -1042,7 +1043,6 @@ export default function PostsFeed({
         return;
       }
       setActiveCommentsKey(targetKey);
-      if (commentsByPost[targetKey]) return;
 
       setLoadingComments((current) => new Set(current).add(targetKey));
       try {
@@ -1788,6 +1788,35 @@ export default function PostsFeed({
         <output className="text-sm text-muted">{interactionNotice}</output>
       )}
 
+      {!isSinglePost && !loading && !error && posts.length > 0 && (
+        <div
+          role="tablist"
+          aria-label="Filter feed"
+          className="flex flex-wrap items-center gap-2"
+        >
+          {[
+            { id: "all", label: "All posts" },
+            { id: "following", label: "Following" },
+            { id: "doctors", label: "Verified Doctors" },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={feedFilter === tab.id}
+              onClick={() => setFeedFilter(tab.id)}
+              className={`rounded-full px-4 py-1.5 text-xs font-bold transition ${
+                feedFilter === tab.id
+                  ? "bg-primary text-primary-foreground shadow-sm"
+                  : "border border-border bg-surface text-muted hover:text-foreground"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      )}
+
       {loading ? (
         <div className="rounded-2xl border border-border bg-surface p-8 text-center text-sm text-muted">
           Loading posts...
@@ -1811,11 +1840,25 @@ export default function PostsFeed({
         </div>
       ) : (
         <div className="flex flex-col gap-4">
-          {posts.map((post) => {
+          {posts
+            .filter((post) => {
+              if (isSinglePost || feedFilter === "all") return true;
+              if (feedFilter === "following") {
+                return post.uid === user?.uid || followedUids.has(post.uid);
+              }
+              if (feedFilter === "doctors") {
+                return Boolean(
+                  post.author?.verified || post.sharedPost?.author?.verified,
+                );
+              }
+              return true;
+            })
+            .map((post) => {
             const target = getPostTarget(post);
             const targetKey = postTargetKey(target.uid, target.postId);
             const likeActionKey = JSON.stringify([targetKey, "like"]);
             const repostActionKey = JSON.stringify([targetKey, "repost"]);
+            const isOwnPost = Boolean(user?.uid && post.uid === user.uid);
 
             return (
               <Post
@@ -1830,6 +1873,57 @@ export default function PostsFeed({
                   handlePostAction(targetPost, "repost", value)
                 }
                 onShare={handleSharePost}
+                onEdit={
+                  isOwnPost
+                    ? async (targetPost, nextText) => {
+                        const res = await authedFetch("/api/auth/posts", {
+                          method: "PATCH",
+                          body: JSON.stringify({
+                            postId: targetPost.id,
+                            text: nextText,
+                          }),
+                        });
+                        const json = await res.json().catch(() => ({}));
+                        if (!res.ok || !json.success) {
+                          throw new Error(
+                            json.message || "Could not update post.",
+                          );
+                        }
+                        setPosts((curr) =>
+                          curr.map((p) =>
+                            p.id === targetPost.id && p.uid === targetPost.uid
+                              ? { ...p, text: nextText }
+                              : p,
+                          ),
+                        );
+                      }
+                    : undefined
+                }
+                onDelete={
+                  isOwnPost
+                    ? async (targetPost) => {
+                        const res = await authedFetch("/api/auth/posts", {
+                          method: "DELETE",
+                          body: JSON.stringify({ postId: targetPost.id }),
+                        });
+                        const json = await res.json().catch(() => ({}));
+                        if (!res.ok || !json.success) {
+                          throw new Error(
+                            json.message || "Could not delete post.",
+                          );
+                        }
+                        setPosts((curr) =>
+                          curr.filter(
+                            (p) =>
+                              !(
+                                p.id === targetPost.id &&
+                                p.uid === targetPost.uid
+                              ),
+                          ),
+                        );
+                      }
+                    : undefined
+                }
                 pendingActions={{
                   like: pendingPostActions.has(likeActionKey),
                   repost: pendingPostActions.has(repostActionKey),

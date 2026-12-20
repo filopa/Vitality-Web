@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { FOOTER_LINKS } from "@/lib/landing-data";
 import { SITE, SOCIALS } from "@/lib/site";
-import { I } from "./ui/Icon";
+import Logo from "../Logo";
 import { Container } from "./ui/primitives";
 
 export default function Footer() {
@@ -11,10 +11,7 @@ export default function Footer() {
     <footer className="bg-[#0b2a4a] text-white">
       <Container className="flex flex-col gap-6 py-8 md:flex-row md:items-center md:justify-between lg:py-10">
         <div>
-          <Link href="#home" className="flex items-center gap-2">
-        <img className="w-16 h-16" src="https://f003.backblazeb2.com/file/Video-Dolphin/android-icon-foreground.png" alt="Vitality" />
-          <span className="text-2xl font-bold tracking-tight">{SITE.name}</span>
-          </Link>
+          <Logo href="#home" />
           <p className="mt-2 text-sm text-white/80">{SITE.tagline}</p>
         </div>
 

@@ -15,8 +15,8 @@ export default function PublicProfileCallToAction() {
       </h3>
       <p className="mx-auto mt-2 max-w-md text-xs text-muted">
         Vitality is a modern digital health network connecting community members
-        with verified healthcare professionals, live telemedicine, and
-        biometric monitoring.
+        with verified healthcare professionals, private messaging, and secure
+        medical records.
       </p>
       <div className="mt-5 flex justify-center gap-3">
         <Link

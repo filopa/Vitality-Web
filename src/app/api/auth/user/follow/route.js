@@ -1,4 +1,5 @@
 import { authenticate, fail, ok } from "@/lib/server/api";
+import { isBlockedBetween } from "@/lib/server/blocks";
 import { isValidPostId } from "@/lib/server/post-interactions";
 import { followUser, getFollowing, unfollowUser } from "@/lib/server/users";
 
@@ -35,10 +36,14 @@ export async function POST(request) {
   }
 
   try {
+    if (await isBlockedBetween(decoded.uid, targetUid)) {
+      return fail(403, "BLOCKED", "You cannot follow this user.");
+    }
     await followUser(decoded.uid, targetUid);
     return ok({ message: "Followed successfully." });
   } catch (err) {
-    return fail(400, "FOLLOW_ERROR", err.message || "Could not follow user.");
+    console.error("POST /api/auth/user/follow error:", err);
+    return fail(400, "FOLLOW_ERROR", "Could not follow user.");
   }
 }
 

@@ -175,8 +175,39 @@ export async function GET(request, { params }) {
     typeof call.expiresAt === "number"
       ? Math.max(0, call.expiresAt - serverNow)
       : 0;
+
+  let callerName = call.callerName || "";
+  let callerAvatar = call.callerAvatar || "";
+  if (!callerName && call.callerUid) {
+    try {
+      const callerSnap = await adminRTDB
+        .ref(`users/${call.callerUid}`)
+        .get();
+      const callerUser = callerSnap.val();
+      if (callerUser) {
+        callerName =
+          callerUser.name || callerUser.username || "Vitality Member";
+        callerAvatar =
+          callerUser.urlProfile ||
+          callerUser.photoURL ||
+          callerUser.avatarURL ||
+          callerUser.urlAvatar ||
+          "";
+      }
+    } catch {
+      // Best-effort caller enrichment.
+    }
+  }
+
   return ok({
-    call: { ...call, callId, remainingMs, serverNow },
+    call: {
+      ...call,
+      callId,
+      ...(callerName ? { callerName } : {}),
+      ...(callerAvatar ? { callerAvatar } : {}),
+      remainingMs,
+      serverNow,
+    },
     serverNow,
   });
 }
@@ -277,6 +308,79 @@ export async function POST(request, { params }) {
       body?.action || "unknown",
       storedCall.status,
     );
+  }
+
+  if (body?.action === "candidates") {
+    const rawList = Array.isArray(body.candidates) ? body.candidates : [];
+    const candidates = rawList
+      .slice(0, 40)
+      .map((item) => normalizeCandidate(item))
+      .filter(Boolean);
+    if (!candidates.length) {
+      return fail(400, "INVALID_CANDIDATE", "No valid ICE candidates provided.");
+    }
+    if (!["ringing", "accepted"].includes(call.status)) {
+      logCallLifecycle("CALL_ALREADY_ENDED", callId, "candidates", call.status);
+      return fail(409, "CALL_ALREADY_ENDED", "This call has already ended.");
+    }
+    if (typeof call.expiresAt !== "number" || call.expiresAt <= Date.now()) {
+      logCallLifecycle("CALL_ALREADY_ENDED", callId, "candidates", call.status);
+      return fail(410, "CALL_EXPIRED", "This call has expired.");
+    }
+
+    const side = decoded.uid === call.callerUid ? "caller" : "callee";
+    const batchUpdates = {};
+    const ids = [];
+    for (const candidate of candidates) {
+      const candidateRef = callRef.child(`${side}Candidates`).push();
+      if (candidateRef.key) {
+        batchUpdates[`${side}Candidates/${candidateRef.key}`] = candidate;
+        ids.push(candidateRef.key);
+      }
+    }
+    if (ids.length) {
+      await callRef.update(batchUpdates);
+    }
+    return ok({ candidateIds: ids });
+  }
+
+  if (body?.action === "reoffer") {
+    if (
+      !body.offer ||
+      typeof body.offer !== "object" ||
+      body.offer.type !== "offer" ||
+      typeof body.offer.sdp !== "string" ||
+      body.offer.sdp.length > 65_536
+    ) {
+      return fail(400, "INVALID_OFFER", "The ICE restart offer is invalid.");
+    }
+    if (call.status !== CALL_STATUS.ACCEPTED) {
+      return fail(409, "CALL_STATE_CONFLICT", "This call is not active.");
+    }
+    const seq = Date.now();
+    await callRef.child("renegotiation").set({
+      seq,
+      fromUid: decoded.uid,
+      offer: { type: "offer", sdp: body.offer.sdp },
+      answer: null,
+    });
+    return ok({ seq });
+  }
+
+  if (body?.action === "reanswer") {
+    if (!isSessionDescription(body.answer)) {
+      return fail(400, "INVALID_ANSWER", "The ICE restart answer is invalid.");
+    }
+    if (call.status !== CALL_STATUS.ACCEPTED) {
+      return fail(409, "CALL_STATE_CONFLICT", "This call is not active.");
+    }
+    await callRef.child("renegotiation/answer").set({
+      type: "answer",
+      sdp: body.answer.sdp,
+      answeredAt: Date.now(),
+      fromUid: decoded.uid,
+    });
+    return ok({ applied: true });
   }
 
   if (body?.action === "candidate") {
@@ -404,7 +508,16 @@ export async function POST(request, { params }) {
 
     const heartbeatAt = Date.now();
     const expiresAt = heartbeatAt + CALL_LEASE_MS;
+    const isCallerSide = decoded.uid === call.callerUid;
+    const myBeatField = isCallerSide ? "callerHeartbeatAt" : "calleeHeartbeatAt";
+    const peerBeatField = isCallerSide
+      ? "calleeHeartbeatAt"
+      : "callerHeartbeatAt";
+    const PEER_STALE_MS = 75_000;
+
+    let peerTimedOut = false;
     const transaction = await runRtdbTransaction(callRef, (current) => {
+      peerTimedOut = false;
       if (
         !current ||
         current.status !== CALL_STATUS.ACCEPTED ||
@@ -413,8 +526,30 @@ export async function POST(request, { params }) {
       ) {
         return;
       }
-      return { ...current, expiresAt };
+      const peerLastSeen =
+        current[peerBeatField] || current.answeredAt || current.createdAt || 0;
+      if (peerLastSeen && heartbeatAt - peerLastSeen > PEER_STALE_MS) {
+        peerTimedOut = true;
+        return {
+          callId,
+          callerUid: current.callerUid,
+          calleeUid: current.calleeUid,
+          participants: current.participants,
+          status: CALL_STATUS.ENDED,
+          endedAt: heartbeatAt,
+          endedBy: "peer_timeout",
+        };
+      }
+      return { ...current, [myBeatField]: heartbeatAt, expiresAt };
     });
+
+    if (peerTimedOut) {
+      await adminRTDB.ref().update({
+        [`userCalls/${call.callerUid}/${callId}`]: null,
+        [`userCalls/${call.calleeUid}/${callId}`]: null,
+      });
+      return fail(410, "CALL_EXPIRED", "The other participant disconnected.");
+    }
 
     if (!transaction.committed) {
       logCallLifecycle("CALL_ALREADY_ENDED", callId, "heartbeat", call.status);

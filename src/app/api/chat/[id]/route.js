@@ -1,13 +1,42 @@
 import { authenticate, fail, ok } from "@/lib/server/api";
-import { getConversation, sendMessage } from "@/lib/server/chats";
+import {
+  deleteMessage,
+  getConversation,
+  MAX_CHAT_MESSAGE_LENGTH,
+  sendMessage,
+} from "@/lib/server/chats";
 import { isValidPostId } from "@/lib/server/post-interactions";
-import { getOwnedKey, validateUploadRequest } from "@/lib/server/upload-policy";
+import { checkRateLimit } from "@/lib/server/rate-limit";
+import {
+  getOwnedKey,
+  isOwnedPrivateKey,
+  validateUploadRequest,
+} from "@/lib/server/upload-policy";
 import { getOwnedVideoId } from "@/lib/server/upload-registry";
 
 function cleanMediaName(value, fallback) {
   if (typeof value !== "string") return fallback;
   const name = value.replace(/[\\/]/g, "").trim().slice(0, 120);
   return name || fallback;
+}
+
+function cleanAudioExtras(media) {
+  const extras = {};
+  const durationSec = Number(media?.durationSec);
+  if (Number.isFinite(durationSec) && durationSec > 0 && durationSec <= 3600) {
+    extras.durationSec = Math.round(durationSec * 10) / 10;
+  }
+  if (Array.isArray(media?.waveform) && media.waveform.length > 0) {
+    extras.waveform = media.waveform
+      .slice(0, 48)
+      .map((v) => {
+        const n = Number(v);
+        return Number.isFinite(n)
+          ? Math.round(Math.min(1, Math.max(0.05, n)) * 100) / 100
+          : 0.15;
+      });
+  }
+  return extras;
 }
 
 async function validateChatMedia(media, uid) {
@@ -30,6 +59,37 @@ async function validateChatMedia(media, uid) {
   });
   if (check.error) return check;
 
+  if (media.provider === "b2-private") {
+    const key = typeof media.key === "string" ? media.key : "";
+    if (!isOwnedPrivateKey(key, "chat-media", uid)) {
+      return {
+        error: {
+          status: 403,
+          code: "UPLOAD_NOT_OWNED",
+          message: "That attachment is not owned by this account.",
+        },
+      };
+    }
+
+    const mediaKind = media.mimeType.startsWith("image/")
+      ? "image"
+      : media.mimeType === "application/pdf"
+        ? "pdf"
+        : "audio";
+
+    return {
+      media: {
+        provider: "b2-private",
+        kind: mediaKind,
+        key,
+        mimeType: check.contentType,
+        name: cleanMediaName(media.name, "Attachment"),
+        size: check.size,
+        ...(mediaKind === "audio" ? cleanAudioExtras(media) : {}),
+      },
+    };
+  }
+
   if (media.provider === "b2") {
     const key = getOwnedKey(media.publicUrl, kind, uid);
     if (!key || key !== media.key) {
@@ -42,19 +102,22 @@ async function validateChatMedia(media, uid) {
       };
     }
 
+    const mediaKind = media.mimeType.startsWith("image/")
+      ? "image"
+      : media.mimeType === "application/pdf"
+        ? "pdf"
+        : "audio";
+
     return {
       media: {
         provider: "b2",
-        kind: media.mimeType.startsWith("image/")
-          ? "image"
-          : media.mimeType === "application/pdf"
-            ? "pdf"
-            : "audio",
+        kind: mediaKind,
         key,
         publicUrl: media.publicUrl,
         mimeType: check.contentType,
         name: cleanMediaName(media.name, "Attachment"),
         size: check.size,
+        ...(mediaKind === "audio" ? cleanAudioExtras(media) : {}),
       },
     };
   }
@@ -119,26 +182,40 @@ export async function GET(request, { params }) {
   const { searchParams } = new URL(request.url);
   const limitParam = searchParams.get("limit");
   const beforeParam = searchParams.get("before");
+  const beforeIdParam = searchParams.get("beforeId");
+  const markSeen = searchParams.get("markSeen") !== "false";
 
   try {
     const data = await getConversation(decoded.uid, peerUid, {
       limit: limitParam ? Number(limitParam) : 50,
       before: beforeParam ? Number(beforeParam) : null,
+      beforeId: beforeIdParam || null,
+      markSeen,
     });
     return ok(data);
   } catch (err) {
     console.error("GET /api/chat/[id] error:", err);
-    return fail(
-      500,
-      "SERVER_ERROR",
-      err.message || "Failed to load conversation.",
-    );
+    return fail(500, "SERVER_ERROR", "Failed to load conversation.");
   }
 }
 
 export async function POST(request, { params }) {
   const { decoded, error } = await authenticate(request);
   if (error) return error;
+
+  const rateLimit = await checkRateLimit({
+    bucket: "chat-send",
+    identifier: decoded.uid,
+    limit: 60,
+    windowMs: 60 * 1000,
+  });
+  if (!rateLimit.allowed) {
+    return fail(
+      429,
+      "RATE_LIMITED",
+      "You are sending messages too quickly. Please wait a moment.",
+    );
+  }
 
   const { id } = await params;
   const peerUid = resolvePeerUid(id);
@@ -158,7 +235,9 @@ export async function POST(request, { params }) {
   }
 
   const text =
-    typeof body?.text === "string" ? body.text.trim().slice(0, 200) : "";
+    typeof body?.text === "string"
+      ? body.text.trim().slice(0, MAX_CHAT_MESSAGE_LENGTH)
+      : "";
   const reply = body?.reply || null;
 
   let media = null;
@@ -197,7 +276,52 @@ export async function POST(request, { params }) {
     });
     return ok(result);
   } catch (err) {
+    if (err?.status && err?.code) {
+      return fail(err.status, err.code, err.message);
+    }
     console.error("POST /api/chat/[id] error:", err);
-    return fail(400, "SEND_FAILED", err.message || "Could not send message.");
+    return fail(500, "SERVER_ERROR", "Failed to send message.");
+  }
+}
+
+export async function DELETE(request, { params }) {
+  const { decoded, error } = await authenticate(request);
+  if (error) return error;
+
+  const { id } = await params;
+  const peerUid = resolvePeerUid(id);
+  if (!peerUid || peerUid === decoded.uid) {
+    return fail(400, "INVALID_ID", "Invalid conversation identifier.");
+  }
+
+  const url = new URL(request.url);
+  let messageId = (url.searchParams.get("messageId") ?? "").trim();
+  if (!messageId) {
+    try {
+      const body = await request.json();
+      messageId =
+        typeof body?.messageId === "string" ? body.messageId.trim() : "";
+    } catch {
+      messageId = "";
+    }
+  }
+
+  if (!isValidPostId(messageId)) {
+    return fail(400, "INVALID_MESSAGE_ID", "A valid messageId is required.");
+  }
+
+  try {
+    const result = await deleteMessage({
+      currentUid: decoded.uid,
+      peerUid,
+      messageId,
+    });
+    return ok(result);
+  } catch (err) {
+    if (err?.status && err?.code) {
+      return fail(err.status, err.code, err.message);
+    }
+    console.error("DELETE /api/chat/[id] error:", err);
+    return fail(500, "SERVER_ERROR", "Could not delete this message.");
   }
 }

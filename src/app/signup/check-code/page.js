@@ -132,8 +132,9 @@ export default function Page() {
 
       await firebaseUser.getIdToken(true);
       await refreshUserData();
+      const requestedDoctor = signupProfile?.requestedType === "doctor";
       setPendingSignup(null);
-      router.replace("/home");
+      router.replace(requestedDoctor ? "/profile?verify=1" : "/home");
       router.refresh();
     } catch (submitError) {
       console.error("Signup verification failed:", submitError);
@@ -159,7 +160,9 @@ export default function Page() {
         if (result.code === "VALIDATION_ERROR" && result.errors) {
           setError(Object.values(result.errors).join(" "));
         } else {
-          setError(result.message ?? "The code could not be verified.");
+          setError(
+            result.message ?? "We couldn't send a new code. Please try again.",
+          );
         }
 
         return;

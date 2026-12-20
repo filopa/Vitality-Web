@@ -1,6 +1,5 @@
-import { unstable_rethrow } from "next/navigation";
 import { NextResponse } from "next/server";
-import { AuthError, verifyRequestToken } from "@/lib/server/auth";
+import { authenticate } from "@/lib/server/api";
 import { checkRateLimit } from "@/lib/server/rate-limit";
 import { isSearchIndexError, searchUsers } from "@/lib/server/user-search";
 
@@ -17,19 +16,9 @@ const fail = (status, code, message) =>
  * GET /api/users/search?q=ahmed&limit=10
  */
 export async function GET(request) {
-  let session;
-
-  try {
-    session = await verifyRequestToken(request);
-  } catch (error) {
-    unstable_rethrow(error);
-    if (error instanceof AuthError) {
-      return fail(401, error.code, error.message);
-    }
-
-    console.error("Token verification crashed:", error);
-    return fail(500, "SERVER_ERROR", "Something went wrong. Please try again.");
-  }
+  const { decoded, error: authError } = await authenticate(request);
+  if (authError) return authError;
+  const session = { uid: decoded.uid };
 
   const rateLimit = await checkRateLimit({
     bucket: "user-search",
@@ -54,6 +43,13 @@ export async function GET(request) {
       ? Math.min(Math.floor(rawLimit), 20)
       : 10;
   const includeSelf = searchParams.get("includeSelf") === "true";
+  const rawType = (searchParams.get("type") ?? "").trim().toLowerCase();
+  const roleFilter =
+    rawType === "doctor" || rawType === "doctors"
+      ? "doctor"
+      : rawType === "member" || rawType === "members" || rawType === "user"
+        ? "user"
+        : null;
 
   if (q.length < 2) {
     return respond({
@@ -66,6 +62,7 @@ export async function GET(request) {
     const users = await searchUsers(q, {
       limit,
       excludeUid: includeSelf ? undefined : session.uid,
+      roleFilter,
     });
 
     return respond({

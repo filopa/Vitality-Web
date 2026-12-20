@@ -18,9 +18,13 @@ function formatChatTime(timestamp) {
   if (!timestamp) return "";
   const date = new Date(timestamp);
   const now = new Date();
-  const diffDays = Math.floor((now - date) / (1000 * 60 * 60 * 24));
+  const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const diffDays = Math.round(
+    (startOfDay(now).getTime() - startOfDay(date).getTime()) /
+      (1000 * 60 * 60 * 24),
+  );
 
-  if (diffDays === 0) {
+  if (diffDays <= 0) {
     return date.toLocaleTimeString("en-US", {
       hour: "2-digit",
       minute: "2-digit",
@@ -43,23 +47,25 @@ function Avatar({ name, photo, online, size = "size-12" }) {
     .toUpperCase();
 
   return (
-    <div className={`relative shrink-0 overflow-hidden rounded-full ${size}`}>
-      {photo ? (
-        <Image
-          src={photo}
-          alt={name || "Avatar"}
-          fill
-          unoptimized
-          sizes="48px"
-          className="object-cover"
-        />
-      ) : (
-        <div className="grid size-full place-items-center rounded-full bg-primary/15 text-sm font-bold text-primary">
-          {initials}
-        </div>
-      )}
+    <div className={`relative shrink-0 ${size}`}>
+      <div className="relative size-full overflow-hidden rounded-full">
+        {photo ? (
+          <Image
+            src={photo}
+            alt={name || "Avatar"}
+            fill
+            unoptimized
+            sizes="48px"
+            className="object-cover"
+          />
+        ) : (
+          <div className="grid size-full place-items-center rounded-full bg-primary/15 text-sm font-bold text-primary">
+            {initials}
+          </div>
+        )}
+      </div>
       {online && (
-        <span className="absolute bottom-0 right-0 size-3 rounded-full border-2 border-background bg-emerald-500" />
+        <span className="absolute bottom-0 right-0 size-3.5 rounded-full border-2 border-background bg-emerald-500" />
       )}
     </div>
   );
@@ -176,7 +182,7 @@ export default function ChatListView() {
     let inFlight = false;
 
     async function loadChats() {
-      if (inFlight) return;
+      if (inFlight || document.visibilityState === "hidden") return;
       inFlight = true;
       try {
         const res = await authedFetch("/api/chat");

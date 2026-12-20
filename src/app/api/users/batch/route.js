@@ -1,6 +1,6 @@
-import { unstable_rethrow } from "next/navigation";
 import { NextResponse } from "next/server";
-import { AuthError, verifyRequestToken } from "@/lib/server/auth";
+import { authenticate } from "@/lib/server/api";
+import { checkRateLimit } from "@/lib/server/rate-limit";
 import { getPublicUsers, parseUidList } from "@/lib/server/user-lookup";
 
 const respond = (body, status = 200) =>
@@ -18,13 +18,21 @@ const fail = (status, code, message) =>
  */
 export async function POST(request) {
   // ── Half 1: who is asking? ─────────────────────────────────────────────────
-  try {
-    await verifyRequestToken(request);
-  } catch (error) {
-    unstable_rethrow(error);
-    if (error instanceof AuthError) return fail(401, error.code, error.message);
-    console.error("Token verification crashed:", error);
-    return fail(500, "SERVER_ERROR", "Something went wrong. Please try again.");
+  const { decoded, error: authError } = await authenticate(request);
+  if (authError) return authError;
+
+  const rateLimit = await checkRateLimit({
+    bucket: "users-batch",
+    identifier: decoded.uid,
+    limit: 60,
+    windowMs: 60 * 1000,
+  });
+  if (!rateLimit.allowed) {
+    return fail(
+      429,
+      "RATE_LIMITED",
+      "Too many lookup requests. Please wait a moment and try again.",
+    );
   }
 
   // ── Half 2: look the users up ──────────────────────────────────────────────

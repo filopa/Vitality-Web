@@ -202,29 +202,32 @@ export default async function PublicProfilePage({ params }) {
             </div>
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
-              {Object.values(user.family).map((member) => (
-                <div
-                  key={member.id}
-                  className="flex items-center gap-3 rounded-2xl border border-border/70 bg-surface p-4 shadow-sm"
-                >
-                  <div className="grid size-10 place-items-center rounded-xl bg-primary/10 text-primary font-bold text-sm">
-                    {member.name?.charAt(0)?.toUpperCase() || "F"}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-bold text-foreground">
-                      {member.name || "Family Member"}
-                    </p>
-                    {member.username && (
-                      <p className="truncate text-xs text-muted">
-                        @{member.username}
+              {Object.values(user.family)
+                .filter((member) => member && member.accepted !== false)
+                .map((member) => (
+                  <Link
+                    key={member.id}
+                    href={`/profile/${encodeURIComponent(member.id)}`}
+                    className="flex items-center gap-3 rounded-2xl border border-border/70 bg-surface p-4 shadow-sm transition hover:border-primary/40"
+                  >
+                    <div className="grid size-10 place-items-center rounded-xl bg-primary/10 text-sm font-bold text-primary">
+                      {member.name?.charAt(0)?.toUpperCase() || "F"}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-bold text-foreground">
+                        {member.name || "Family Member"}
                       </p>
-                    )}
-                  </div>
-                  <span className="shrink-0 rounded-full bg-primary/10 px-2.5 py-0.5 text-[10px] font-bold text-primary capitalize">
-                    {member.type}
-                  </span>
-                </div>
-              ))}
+                      {member.username && (
+                        <p className="truncate text-xs text-muted">
+                          @{member.username}
+                        </p>
+                      )}
+                    </div>
+                    <span className="shrink-0 rounded-full bg-primary/10 px-2.5 py-0.5 text-[10px] font-bold capitalize text-primary">
+                      {member.type}
+                    </span>
+                  </Link>
+                ))}
             </div>
           </div>
         )}
@@ -241,15 +244,15 @@ export default async function PublicProfilePage({ params }) {
                 {user.followersCount} people follow {name} on Vitality
               </p>
             </div>
-            {/* Show up to 9 follower avatars as a compact grid */}
+            {/* Show up to 9 follower avatars as a compact grid (never expose raw UIDs) */}
             <div className="flex flex-wrap gap-3">
               {Object.keys(user.followers)
                 .slice(0, 9)
-                .map((followerUid) => (
+                .map((_, idx) => (
                   <div
-                    key={followerUid}
-                    className="grid size-10 place-items-center rounded-full bg-primary/15 text-xs font-bold text-primary border border-primary/20"
-                    title={followerUid}
+                    key={idx}
+                    className="grid size-10 place-items-center rounded-full border border-primary/20 bg-primary/15 text-xs font-bold text-primary"
+                    title="Vitality follower"
                   >
                     <User className="size-4" />
                   </div>

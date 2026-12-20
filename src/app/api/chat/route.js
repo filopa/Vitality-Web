@@ -1,5 +1,5 @@
 import { authenticate, fail, ok } from "@/lib/server/api";
-import { getUserChats } from "@/lib/server/chats";
+import { getUserChats, isUserOnline } from "@/lib/server/chats";
 import { getFollowing } from "@/lib/server/users";
 
 export async function GET(request) {
@@ -28,6 +28,7 @@ export async function GET(request) {
         peerType: f.type || "user",
         peerVerified: Boolean(f.verified),
         specialty: f.specialty || null,
+        online: isUserOnline(f),
         lastMessage: "",
         lastMessageTime: f.followedAt || 0,
         unreadCount: 0,

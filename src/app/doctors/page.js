@@ -21,6 +21,13 @@ async function DoctorsContent({ searchParams }) {
     .trim()
     .toLowerCase();
   const verifiedDoctors = await getVerifiedDoctors();
+  const specialties = [
+    ...new Set(
+      verifiedDoctors
+        .map((d) => String(d.specialty || "").trim())
+        .filter(Boolean),
+    ),
+  ].sort();
   const doctors = query
     ? verifiedDoctors.filter((doctor) =>
         `${doctor.name} ${doctor.username} ${doctor.specialty} ${doctor.country}`
@@ -64,13 +71,42 @@ async function DoctorsContent({ searchParams }) {
           </Link>
         )}
       </form>
+
+      {specialties.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/doctors"
+            className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+              !query
+                ? "bg-primary text-primary-foreground"
+                : "border border-border bg-surface text-muted hover:text-foreground"
+            }`}
+          >
+            All ({verifiedDoctors.length})
+          </Link>
+          {specialties.slice(0, 12).map((spec) => (
+            <Link
+              key={spec}
+              href={`/doctors?specialty=${encodeURIComponent(spec)}`}
+              className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                query === spec.toLowerCase()
+                  ? "bg-primary text-primary-foreground"
+                  : "border border-border bg-surface text-muted hover:text-foreground"
+              }`}
+            >
+              {spec}
+            </Link>
+          ))}
+        </div>
+      )}
+
       {doctors.length ? (
         <ul className="grid gap-4 md:grid-cols-2">
           {doctors.map((doctor) => (
             <li key={doctor.uid}>
               <Link
-                href={`/doctors/${doctor.uid}`}
-                className={`${CARD} flex gap-4 border border-border/60 p-4 transition hover:-translate-y-0.5`}
+                href={`/profile/${encodeURIComponent(doctor.uid)}`}
+                className={`${CARD} flex gap-4 border border-border/60 p-4 transition hover:-translate-y-0.5 hover:border-primary/40`}
               >
                 <ProfileAvatar
                   src={doctor.avatarURL}

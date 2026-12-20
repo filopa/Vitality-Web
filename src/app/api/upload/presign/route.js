@@ -1,7 +1,7 @@
-import { unstable_rethrow } from "next/navigation";
 import { NextResponse } from "next/server";
-import { AuthError, verifyRequestToken } from "@/lib/server/auth";
+import { authenticate } from "@/lib/server/api";
 import { BUNNY_UPLOAD_TTL_SECONDS, signTusUpload } from "@/lib/server/bunny";
+import { checkRateLimit } from "@/lib/server/rate-limit";
 import { validateUploadRequest } from "@/lib/server/upload-policy";
 import { getOwnedVideoId } from "@/lib/server/upload-registry";
 import { createUpload } from "@/lib/server/uploads";
@@ -25,15 +25,24 @@ const fail = (status, code, message) =>
  * The browser uploads directly to the provider; this server never touches the file.
  */
 export async function POST(request) {
-  // ── Half 1: who is asking? (token verification) ────────────────────────────
-  let session;
-  try {
-    session = await verifyRequestToken(request);
-  } catch (error) {
-    unstable_rethrow(error);
-    if (error instanceof AuthError) return fail(401, error.code, error.message);
-    console.error("Token verification crashed:", error);
-    return fail(500, "SERVER_ERROR", "Something went wrong. Please try again.");
+  // ── Half 1: who is asking? (authenticated profile required) ────────────────
+  const { decoded, error: authError } = await authenticate(request);
+  if (authError) return authError;
+  const session = { uid: decoded.uid };
+
+  const rateLimit = await checkRateLimit({
+    bucket: "upload-presign",
+    identifier: session.uid,
+    limit: 30,
+    windowMs: 60 * 1000,
+    failClosed: true,
+  });
+  if (!rateLimit.allowed) {
+    return fail(
+      429,
+      "RATE_LIMITED",
+      "Too many upload requests. Please wait a moment and try again.",
+    );
   }
 
   // ── Half 2: what may they upload, and where? ───────────────────────────────

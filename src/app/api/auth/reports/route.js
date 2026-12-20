@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { adminRTDB } from "@/lib/firebase-admin";
 import { authenticate, fail, ok } from "@/lib/server/api";
 import { isValidPostId } from "@/lib/server/post-interactions";
+import { checkRateLimit } from "@/lib/server/rate-limit";
+import { runRtdbTransaction } from "@/lib/server/rtdb-transaction";
 
 const REPORT_REASONS = new Set([
   "spam",
@@ -14,6 +16,20 @@ const REPORT_REASONS = new Set([
 export async function POST(request) {
   const authenticated = await authenticate(request);
   if (authenticated.error) return authenticated.error;
+
+  const rateLimit = await checkRateLimit({
+    bucket: "post-report",
+    identifier: authenticated.decoded.uid,
+    limit: 15,
+    windowMs: 10 * 60 * 1000,
+  });
+  if (!rateLimit.allowed) {
+    return fail(
+      429,
+      "RATE_LIMITED",
+      "Too many reports submitted. Please try again later.",
+    );
+  }
 
   let body;
   try {
@@ -57,7 +73,7 @@ export async function POST(request) {
       .update(JSON.stringify([authenticated.decoded.uid, uid, postId]))
       .digest("hex");
     const reportRef = adminRTDB.ref(`postReports/${reportId}`);
-    const result = await reportRef.transaction((current) => {
+    const result = await runRtdbTransaction(reportRef, (current) => {
       if (current) return;
       return {
         status: "pending",

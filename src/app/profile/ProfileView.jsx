@@ -1162,10 +1162,16 @@ export default function ProfileView() {
               </div>
             </div>
 
+            <Link
+              href="/settings"
+              className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border border-border bg-background py-2 text-xs font-semibold text-foreground transition hover:bg-accent"
+            >
+              Account &amp; Privacy Settings
+            </Link>
             <button
               type="button"
               onClick={() => setIsSignOutModalOpen(true)}
-              className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/5 py-2 text-xs font-semibold text-rose-600 transition hover:bg-rose-500/15 dark:text-rose-400"
+              className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/5 py-2 text-xs font-semibold text-rose-600 transition hover:bg-rose-500/15 dark:text-rose-400"
             >
               Sign out
             </button>
@@ -1175,6 +1181,39 @@ export default function ProfileView() {
           <div className="flex flex-col gap-6 lg:col-span-8">
             {userData?.requestedType === "doctor" &&
               userData?.type !== "doctor" && <DoctorApplication />}
+            {userData?.type !== "doctor" &&
+              userData?.requestedType !== "doctor" && (
+                <div className={`flex flex-wrap items-center justify-between gap-4 p-5 ${GLASS_CARD}`}>
+                  <div>
+                    <h3 className="text-sm font-bold text-foreground">
+                      Are you a licensed healthcare professional?
+                    </h3>
+                    <p className="mt-0.5 text-xs text-muted">
+                      Apply for verification to unlock a doctor badge,
+                      achievements, and medical record requests.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const res = await authedFetch("/api/auth/user/profile", {
+                        method: "PATCH",
+                        body: JSON.stringify({ requestedType: "doctor" }),
+                      });
+                      if (res.ok) {
+                        await refreshUserData?.();
+                        showToast(
+                          "Doctor verification form unlocked below.",
+                          "success",
+                        );
+                      }
+                    }}
+                    className="shrink-0 rounded-full bg-primary px-4 py-2 text-xs font-bold text-primary-foreground shadow-sm transition hover:opacity-90"
+                  >
+                    Apply as a Doctor
+                  </button>
+                </div>
+              )}
             {userData?.type === "doctor" && userData?.verified === true && (
               <DoctorAchievements />
             )}
@@ -1372,6 +1411,12 @@ export default function ProfileView() {
                   type="button"
                   onClick={() => {
                     setFormError("");
+                    setTempEmergency({
+                      name: emergencyContact?.name || "",
+                      relationship: emergencyContact?.relationship || "",
+                      phone: emergencyContact?.phone || "",
+                      notes: emergencyContact?.notes || "",
+                    });
                     setIsEditEmergencyOpen(true);
                   }}
                   className="flex shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground shadow-sm transition hover:opacity-90"
@@ -1440,14 +1485,26 @@ export default function ProfileView() {
                       label: member.type || "Family",
                       color: "bg-primary/10 text-primary border-primary/20",
                     };
+                    const isPending = member.accepted === false;
+                    const isIncomingInvite =
+                      isPending &&
+                      member.initiatedBy &&
+                      member.initiatedBy !== userData?.uid;
                     return (
                       <div
                         key={member.id || member.username}
                         className={`flex flex-col justify-between p-4.5 ${GLASS_CARD}`}
                       >
                         <div className="flex items-start justify-between gap-2">
-                          <div className="flex items-center gap-3">
-                            <div className="grid size-11 place-items-center rounded-xl bg-primary/10 text-primary font-bold border border-primary/20">
+                          <Link
+                            href={
+                              member.id
+                                ? `/profile/${encodeURIComponent(member.id)}`
+                                : "#"
+                            }
+                            className="flex items-center gap-3 hover:opacity-85"
+                          >
+                            <div className="grid size-11 place-items-center rounded-xl border border-primary/20 bg-primary/10 font-bold text-primary">
                               {member.name?.[0]?.toUpperCase() || (
                                 <User className="size-5" />
                               )}
@@ -1456,36 +1513,81 @@ export default function ProfileView() {
                               <h4 className="text-sm font-bold text-foreground">
                                 {member.name || "Family Member"}
                               </h4>
-                              <p className="text-xs text-muted font-mono">
+                              <p className="font-mono text-xs text-muted">
                                 @{member.username}
                               </p>
                             </div>
-                          </div>
+                          </Link>
 
-                          <span
-                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold border capitalize ${relMeta.color}`}
-                          >
-                            {relMeta.label}
-                          </span>
+                          <div className="flex flex-col items-end gap-1">
+                            <span
+                              className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold capitalize ${relMeta.color}`}
+                            >
+                              {relMeta.label}
+                            </span>
+                            {isPending && (
+                              <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                                {isIncomingInvite ? "Invited you" : "Pending"}
+                              </span>
+                            )}
+                          </div>
                         </div>
 
-                        <div className="mt-4 flex items-center justify-between border-t border-border/60 pt-3 text-xs">
+                        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3 text-xs">
                           <span className="text-[11px] text-muted">
-                            Linked{" "}
+                            {isPending ? "Requested " : "Linked "}
                             {member.createdAt
                               ? formatMemberDate(member.createdAt)
                               : "Recently"}
                           </span>
-                          <button
-                            type="button"
-                            disabled={removingFamilyId === member.id}
-                            onClick={() => handleRemoveFamilyMember(member.id)}
-                            className="font-semibold text-rose-500 hover:text-rose-600 transition text-[11px] disabled:opacity-50"
-                          >
-                            {removingFamilyId === member.id
-                              ? "Removing…"
-                              : "Remove"}
-                          </button>
+                          <div className="flex items-center gap-2">
+                            {isIncomingInvite && (
+                              <button
+                                type="button"
+                                disabled={removingFamilyId === member.id}
+                                onClick={async () => {
+                                  setRemovingFamilyId(member.id);
+                                  try {
+                                    const res = await authedFetch(
+                                      "/api/auth/user/family",
+                                      {
+                                        method: "PATCH",
+                                        body: JSON.stringify({
+                                          requesterUid: member.id,
+                                          action: "accept",
+                                        }),
+                                      },
+                                    );
+                                    const json = await res.json().catch(() => ({}));
+                                    if (res.ok && json.success) {
+                                      setFamilyArr(json.data?.family || {});
+                                      showToast(
+                                        "Family link accepted!",
+                                        "success",
+                                      );
+                                    }
+                                  } finally {
+                                    setRemovingFamilyId("");
+                                  }
+                                }}
+                                className="rounded-lg bg-primary px-2.5 py-1 text-[11px] font-bold text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
+                              >
+                                Accept
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={removingFamilyId === member.id}
+                              onClick={() => handleRemoveFamilyMember(member.id)}
+                              className="text-[11px] font-semibold text-rose-500 transition hover:text-rose-600 disabled:opacity-50"
+                            >
+                              {removingFamilyId === member.id
+                                ? "Removing…"
+                                : isIncomingInvite
+                                  ? "Decline"
+                                  : "Remove"}
+                            </button>
+                          </div>
                         </div>
                       </div>
                     );
@@ -1512,7 +1614,7 @@ export default function ProfileView() {
                       setFamilyError("");
                       setIsAddFamilyOpen(true);
                     }}
-                    className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary hover:text-white"
+                    className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary hover:text-primary-foreground"
                   >
                     <UserPlus className="size-3.5" />
                     Link First Member
@@ -1838,21 +1940,64 @@ export default function ProfileView() {
                 />
               </div>
 
-              <div className="mt-2 flex justify-end gap-2.5 border-t border-border/60 pt-4">
-                <button
-                  type="button"
-                  onClick={() => setIsEditEmergencyOpen(false)}
-                  className="rounded-xl border border-border px-4 py-2 text-xs font-semibold text-foreground hover:bg-accent"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingEmergency}
-                  className="rounded-xl bg-primary px-5 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
-                >
-                  {savingEmergency ? "Saving…" : "Save Contact"}
-                </button>
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2.5 border-t border-border/60 pt-4">
+                {emergencyContact?.name ? (
+                  <button
+                    type="button"
+                    disabled={savingEmergency}
+                    onClick={async () => {
+                      setSavingEmergency(true);
+                      setFormError("");
+                      try {
+                        const res = await authedFetch(
+                          "/api/auth/user/profile",
+                          {
+                            method: "PATCH",
+                            body: JSON.stringify({ emergencyContact: null }),
+                          },
+                        );
+                        if (!res.ok) {
+                          throw new Error("Could not remove emergency contact.");
+                        }
+                        setEmergencyContact({
+                          name: "",
+                          relationship: "",
+                          phone: "",
+                          notes: "",
+                        });
+                        setIsEditEmergencyOpen(false);
+                        showToast("Emergency contact removed.", "success");
+                      } catch (err) {
+                        setFormError(
+                          err.message || "Could not remove emergency contact.",
+                        );
+                      } finally {
+                        setSavingEmergency(false);
+                      }
+                    }}
+                    className="rounded-xl border border-rose-500/30 px-3.5 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-500/10 disabled:opacity-50 dark:text-rose-400"
+                  >
+                    Remove contact
+                  </button>
+                ) : (
+                  <span />
+                )}
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setIsEditEmergencyOpen(false)}
+                    className="rounded-xl border border-border px-4 py-2 text-xs font-semibold text-foreground hover:bg-accent"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingEmergency}
+                    className="rounded-xl bg-primary px-5 py-2 text-xs font-bold text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
+                  >
+                    {savingEmergency ? "Saving…" : "Save Contact"}
+                  </button>
+                </div>
               </div>
             </form>
           </div>

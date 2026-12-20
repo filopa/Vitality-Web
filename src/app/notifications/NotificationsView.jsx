@@ -34,6 +34,9 @@ export default function NotificationsView() {
   const [error, setError] = useState("");
   const [savingId, setSavingId] = useState("");
   const [accessDecisions, setAccessDecisions] = useState({});
+  const [persistedDoctorStatuses, setPersistedDoctorStatuses] = useState({});
+  const [familyDecisions, setFamilyDecisions] = useState({});
+  const [filterTab, setFilterTab] = useState("all");
   const [markingAll, setMarkingAll] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -54,7 +57,10 @@ export default function NotificationsView() {
       if (initialLoad && active) setLoading(true);
 
       try {
-        const response = await authedFetch("/api/auth/notifications");
+        const [response, accessResponse] = await Promise.all([
+          authedFetch("/api/auth/notifications"),
+          authedFetch("/api/auth/records/access").catch(() => null),
+        ]);
         const json = await response.json();
         if (!response.ok || !json.success) {
           throw new Error(json.message || "Could not load notifications.");
@@ -65,6 +71,18 @@ export default function NotificationsView() {
 
         if (active) {
           setNotifications(json.data.notifications);
+          if (accessResponse?.ok) {
+            const accessJson = await accessResponse.json().catch(() => null);
+            if (Array.isArray(accessJson?.data?.requests)) {
+              const map = {};
+              for (const req of accessJson.data.requests) {
+                if (req.doctorUid && req.status && req.status !== "pending") {
+                  map[req.doctorUid] = req.status;
+                }
+              }
+              setPersistedDoctorStatuses(map);
+            }
+          }
           setError("");
         }
       } catch (loadError) {
@@ -92,6 +110,7 @@ export default function NotificationsView() {
     try {
       const response = await authedFetch("/api/auth/notifications", {
         method: "PATCH",
+        keepalive: true,
         body: JSON.stringify({ id }),
       });
       const json = await response.json();
@@ -133,6 +152,32 @@ export default function NotificationsView() {
       setError(updateError.message || "Could not update notifications.");
     } finally {
       setMarkingAll(false);
+    }
+  };
+
+  const handleFamilyAction = async (notification, action) => {
+    const requesterUid = notification.requesterUid || notification.from;
+    if (!requesterUid) return;
+    setSavingId(notification.id);
+    setError("");
+    try {
+      const response = await authedFetch("/api/auth/user/family", {
+        method: "PATCH",
+        body: JSON.stringify({ requesterUid, action }),
+      });
+      const json = await response.json().catch(() => null);
+      if (!response.ok || !json?.success) {
+        throw new Error(json?.message || "Could not update family request.");
+      }
+      setFamilyDecisions((prev) => ({
+        ...prev,
+        [notification.id]: action === "accept" ? "accepted" : "declined",
+      }));
+      if (!notification.read) void markAsRead(notification.id);
+    } catch (err) {
+      setError(err.message || "Could not update family request.");
+    } finally {
+      setSavingId("");
     }
   };
 
@@ -230,12 +275,59 @@ export default function NotificationsView() {
             className="flex flex-col gap-3"
             aria-label="Your notifications"
           >
-            {notifications.map((notification) => {
+            <div className="mb-1 flex flex-wrap items-center gap-2">
+              {[
+                { id: "all", label: "All" },
+                { id: "unread", label: "Unread" },
+                { id: "medical", label: "Medical & Family" },
+                { id: "social", label: "Social & Chat" },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setFilterTab(tab.id)}
+                  className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+                    filterTab === tab.id
+                      ? "bg-primary text-primary-foreground"
+                      : "border border-border bg-surface text-muted hover:text-foreground"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+            {notifications
+              .filter((n) => {
+                if (filterTab === "unread") return !n.read;
+                if (filterTab === "medical") {
+                  return [
+                    "recordAccessRequest",
+                    "recordAccessResponse",
+                    "familyLink",
+                  ].includes(n.type);
+                }
+                if (filterTab === "social") {
+                  return ![
+                    "recordAccessRequest",
+                    "recordAccessResponse",
+                    "familyLink",
+                  ].includes(n.type);
+                }
+                return true;
+              })
+              .map((notification) => {
               const isMessage = notification.type === "message";
               const isRecordRequest =
                 notification.type === "recordAccessRequest";
               const isRecordResponse =
                 notification.type === "recordAccessResponse";
+              const isFamilyRequest =
+                notification.type === "familyLink" &&
+                Boolean(notification.requesterUid);
+              const doctorKey = notification.doctorUid || notification.from;
+              const resolvedRecordDecision =
+                accessDecisions[notification.id] ||
+                (doctorKey ? persistedDoctorStatuses[doctorKey] : "");
               const Icon = isMessage
                 ? MessageCircle
                 : isRecordRequest
@@ -290,9 +382,9 @@ export default function NotificationsView() {
                     {isRecordRequest &&
                       (notification.doctorUid || notification.from) && (
                         <div className="mt-3 flex flex-wrap items-center gap-2">
-                          {accessDecisions[notification.id] ? (
-                            <span className="rounded-full border border-border bg-background px-3 py-1 text-xs font-semibold text-muted capitalize">
-                              Access {accessDecisions[notification.id]}
+                          {resolvedRecordDecision ? (
+                            <span className="rounded-full border border-border bg-background px-3 py-1 text-xs font-semibold capitalize text-muted">
+                              Access {resolvedRecordDecision}
                             </span>
                           ) : (
                             <>
@@ -326,11 +418,68 @@ export default function NotificationsView() {
                           )}
                           <Link
                             href="/records"
+                            onClick={() => {
+                              if (!notification.read) {
+                                void markAsRead(notification.id);
+                              }
+                            }}
                             className="text-xs font-semibold text-primary hover:underline"
                           >
                             Manage privacy
                           </Link>
                         </div>
+                      )}
+                    {isFamilyRequest && (
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        {familyDecisions[notification.id] ? (
+                          <span className="rounded-full border border-border bg-background px-3 py-1 text-xs font-semibold capitalize text-muted">
+                            Request {familyDecisions[notification.id]}
+                          </span>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              disabled={savingId === notification.id}
+                              onClick={() =>
+                                handleFamilyAction(notification, "accept")
+                              }
+                              className="rounded-lg bg-primary px-3 py-1.5 text-xs font-bold text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
+                            >
+                              Accept family link
+                            </button>
+                            <button
+                              type="button"
+                              disabled={savingId === notification.id}
+                              onClick={() =>
+                                handleFamilyAction(notification, "decline")
+                              }
+                              className="rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-accent disabled:opacity-50"
+                            >
+                              Decline
+                            </button>
+                          </>
+                        )}
+                        <Link
+                          href="/profile"
+                          className="text-xs font-semibold text-primary hover:underline"
+                        >
+                          View profile
+                        </Link>
+                      </div>
+                    )}
+                    {notification.type === "familyLink" &&
+                      !isFamilyRequest && (
+                        <Link
+                          href="/profile"
+                          onClick={() => {
+                            if (!notification.read) {
+                              void markAsRead(notification.id);
+                            }
+                          }}
+                          className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-primary hover:underline"
+                        >
+                          View family connections
+                        </Link>
                       )}
                     {isRecordResponse && notification.patientUid && (
                       <Link

@@ -12,6 +12,7 @@ export default function SearchResults({ initialQuery }) {
   const { user, loading: authLoading } = useApp();
   const userId = user?.uid;
   const [query, setQuery] = useState(initialQuery);
+  const [roleFilter, setRoleFilter] = useState("all");
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -73,7 +74,7 @@ export default function SearchResults({ initialQuery }) {
               minLength={2}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Name, @username, email, or phone"
+              placeholder="Search by name or @username"
               className="h-12 w-full rounded-full border border-border bg-surface pl-11 pr-4 text-sm outline-none focus:border-primary"
             />
           </div>
@@ -84,6 +85,26 @@ export default function SearchResults({ initialQuery }) {
             Search
           </button>
         </form>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {[
+            { id: "all", label: "All" },
+            { id: "doctors", label: "Verified Doctors" },
+            { id: "members", label: "Members" },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setRoleFilter(tab.id)}
+              className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+                roleFilter === tab.id
+                  ? "bg-primary text-primary-foreground"
+                  : "border border-border bg-surface text-muted hover:text-foreground"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
       </search>
 
       {authLoading ? (
@@ -122,12 +143,31 @@ export default function SearchResults({ initialQuery }) {
           No users found. Try a different name or username.
         </div>
       ) : (
-        <>
-          <p className="text-sm text-muted">
-            {results.length} {results.length === 1 ? "user" : "users"} found
-          </p>
-          <ul className="grid gap-3 md:grid-cols-2">
-            {results.map((user) => (
+        (() => {
+          const visibleResults = results.filter((entry) => {
+            if (roleFilter === "doctors") {
+              return entry.type === "doctor" && entry.verified;
+            }
+            if (roleFilter === "members") {
+              return !(entry.type === "doctor" && entry.verified);
+            }
+            return true;
+          });
+          if (visibleResults.length === 0) {
+            return (
+              <div className={`${CARD} p-8 text-center text-sm text-muted`}>
+                No matching accounts in this category.
+              </div>
+            );
+          }
+          return (
+            <>
+              <p className="text-sm text-muted">
+                {visibleResults.length}{" "}
+                {visibleResults.length === 1 ? "user" : "users"} found
+              </p>
+              <ul className="grid gap-3 md:grid-cols-2">
+                {visibleResults.map((user) => (
               <li key={user.uid}>
                 <Link
                   href={`/profile/${encodeURIComponent(user.username || user.uid)}`}
@@ -162,6 +202,8 @@ export default function SearchResults({ initialQuery }) {
             ))}
           </ul>
         </>
+          );
+        })()
       )}
     </>
   );

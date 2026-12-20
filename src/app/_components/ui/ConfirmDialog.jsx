@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertTriangle, X } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 export default function ConfirmDialog({
   open,
@@ -14,34 +14,45 @@ export default function ConfirmDialog({
   onConfirm,
   onCancel,
 }) {
+  const dialogRef = useRef(null);
+
   useEffect(() => {
-    if (!open) return undefined;
-    const handleKeyDown = (event) => {
-      if (event.key === "Escape" && !busy) onCancel?.();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [busy, onCancel, open]);
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    if (open) {
+      if (!dialog.open) {
+        try {
+          dialog.showModal();
+        } catch {
+          dialog.setAttribute("open", "");
+        }
+      }
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [open]);
 
   if (!open) return null;
 
   const isDanger = variant === "danger";
 
   return (
-    <div className="fixed inset-0 z-[150] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-      <button
-        type="button"
-        aria-label="Close confirmation dialog"
-        disabled={busy}
-        onClick={onCancel}
-        className="absolute inset-0 cursor-default"
-      />
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="confirm-dialog-title"
-        className="relative z-10 w-full max-w-md rounded-2xl border border-border bg-surface p-6 text-surface-foreground shadow-2xl"
-      >
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="confirm-dialog-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!busy) onCancel?.();
+      }}
+      onClick={(event) => {
+        if (event.target === dialogRef.current && !busy) {
+          onCancel?.();
+        }
+      }}
+      className="fixed inset-0 z-[200] m-auto w-[min(92vw,28rem)] overflow-visible bg-transparent p-0 text-surface-foreground backdrop:bg-black/60 backdrop:backdrop-blur-sm"
+    >
+      <div className="w-full rounded-2xl border border-border bg-surface p-6 text-surface-foreground shadow-2xl">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
             <div
@@ -95,6 +106,6 @@ export default function ConfirmDialog({
           </button>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

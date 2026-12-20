@@ -157,13 +157,14 @@ function toPublicUser(uid, user, matchedBy) {
       "",
     type: user.type ?? null,
     verified: Boolean(user.verified),
+    specialty: user.specialty || user.specialization || "",
     matchedBy,
   };
 }
 
 export async function searchUsers(
   rawQuery,
-  { limit = DEFAULT_LIMIT, excludeUid } = {},
+  { limit = DEFAULT_LIMIT, excludeUid, roleFilter = null } = {},
 ) {
   const max = Math.min(Math.max(Number(limit) || DEFAULT_LIMIT, 1), MAX_LIMIT);
   const lookups = planQuery(String(rawQuery ?? ""));
@@ -177,7 +178,21 @@ export async function searchUsers(
   const best = new Map(); // uid → best match
   lookups.forEach((lookup, i) => {
     for (const [uid, user] of batches[i]) {
-      if (uid === excludeUid) continue;
+      if (!user || uid === excludeUid) continue;
+      if (user.active === false) continue;
+      // Protect patient privacy: email & phone reverse lookup requires explicit user opt-in.
+      if (
+        (lookup.by === "email" || lookup.by === "phone") &&
+        user.privacy?.allowEmailPhoneSearch !== true
+      ) {
+        continue;
+      }
+      if (roleFilter === "doctor" && !(user.type === "doctor" && user.verified === true)) {
+        continue;
+      }
+      if (roleFilter === "user" && user.type === "doctor" && user.verified === true) {
+        continue;
+      }
       const rank = rankOf(lookup, user);
       const previous = best.get(uid);
       if (!previous || rank < previous.rank)

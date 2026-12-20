@@ -1,5 +1,6 @@
-import { adminAuth } from "@/lib/firebase-admin";
+import { adminAuth, adminRTDB } from "@/lib/firebase-admin";
 import { authenticate, fail, ok, requireAdmin } from "@/lib/server/api";
+import { syncPublicProfile } from "@/lib/server/public-profiles";
 
 export async function PATCH(request, { params }) {
   const authenticated = await authenticate(request);
@@ -48,6 +49,20 @@ export async function PATCH(request, { params }) {
       await adminAuth.updateUser(uid, { disabled });
       if (disabled) await adminAuth.revokeRefreshTokens(uid);
     }
+
+    const userSnap = await adminRTDB.ref(`users/${uid}`).get();
+    if (userSnap.exists()) {
+      await adminRTDB.ref(`users/${uid}`).update({
+        active: !disabled,
+        updatedAt: new Date().toISOString(),
+      });
+      if (disabled) {
+        await adminRTDB.ref(`publicProfiles/${uid}`).remove();
+      } else {
+        await syncPublicProfile(uid);
+      }
+    }
+
     return ok({ uid, disabled });
   } catch (error) {
     if (error?.code === "auth/user-not-found") {

@@ -87,7 +87,7 @@ export default function PostReportsView() {
             aria-pressed={status === item}
             className={`rounded-full px-4 py-2 text-sm font-semibold capitalize ${
               status === item
-                ? "bg-primary text-white"
+                ? "bg-primary text-primary-foreground"
                 : "border border-border bg-surface text-muted hover:text-foreground"
             }`}
           >

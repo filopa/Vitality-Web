@@ -42,7 +42,7 @@ export default function Navbar() {
             href={user ? "/home" : "/login"}
             className="whitespace-nowrap rounded-full bg-[#0b9ab8] px-4 py-2 text-xs font-semibold text-white hover:bg-[#08859f] sm:px-5"
           >
-            {user ? "Get Started" : "Sign In"}
+            {user ? "Open App" : "Sign In"}
           </Link>
 
           <button

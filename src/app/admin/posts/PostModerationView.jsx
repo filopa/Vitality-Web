@@ -2,6 +2,7 @@
 
 import { Eye, EyeOff, FileText, Search } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import ConfirmDialog from "@/app/_components/ui/ConfirmDialog";
 import { authedFetch } from "@/lib/client/api";
 
 function mediaLabel(media) {
@@ -17,6 +18,7 @@ export default function PostModerationView() {
   const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [pendingId, setPendingId] = useState("");
+  const [confirmHidePost, setConfirmHidePost] = useState(null);
   const [error, setError] = useState("");
 
   const loadPosts = useCallback(async () => {
@@ -43,14 +45,10 @@ export default function PostModerationView() {
     loadPosts();
   }, [loadPosts]);
 
-  async function moderate(post) {
+  async function moderate(post, confirmed = false) {
     const action = status === "active" ? "hide" : "restore";
-    if (
-      action === "hide" &&
-      !window.confirm(
-        "Hide this post from the network? It can be restored later.",
-      )
-    ) {
+    if (action === "hide" && !confirmed) {
+      setConfirmHidePost(post);
       return;
     }
 
@@ -110,7 +108,7 @@ export default function PostModerationView() {
             aria-pressed={status === item}
             className={`rounded-full px-4 py-2 text-sm font-semibold capitalize ${
               status === item
-                ? "bg-primary text-white"
+                ? "bg-primary text-primary-foreground"
                 : "border border-border bg-surface text-muted hover:text-foreground"
             }`}
           >
@@ -215,6 +213,20 @@ export default function PostModerationView() {
           })}
         </section>
       )}
+
+      <ConfirmDialog
+        open={Boolean(confirmHidePost)}
+        title="Hide this post?"
+        message="This post will be hidden from the network. You can restore it later from Hidden posts."
+        confirmLabel="Hide post"
+        busy={Boolean(pendingId)}
+        onConfirm={async () => {
+          const target = confirmHidePost;
+          setConfirmHidePost(null);
+          if (target) await moderate(target, true);
+        }}
+        onCancel={() => setConfirmHidePost(null)}
+      />
     </main>
   );
 }
