@@ -397,28 +397,6 @@ export async function getConversation(
     const chatMeta = chatMetaSnap.val();
     if (chatMetaSnap.exists() && Number(chatMeta?.unreadCount) > 0) {
       updates[`chats/${currentUid}/${peerUid}/unreadCount`] = 0;
-
-      // Also mark unread message notifications from this peer as read
-      try {
-        const notifSnap = await adminRTDB
-          .ref(`notifications/${currentUid}`)
-          .limitToLast(50)
-          .get();
-        if (notifSnap.exists()) {
-          for (const [nId, nVal] of Object.entries(notifSnap.val() || {})) {
-            if (
-              nVal &&
-              nVal.type === "message" &&
-              nVal.from === peerUid &&
-              nVal.read !== true
-            ) {
-              updates[`notifications/${currentUid}/${nId}/read`] = true;
-            }
-          }
-        }
-      } catch {
-        // Best-effort notification sync.
-      }
     }
 
     if (Object.keys(updates).length > 0) {
@@ -593,11 +571,6 @@ export async function sendMessage({
     recipientUser?.avatarURL ||
     "";
   const lastMessage = cleanText.slice(0, 120) || getMediaPreview(media);
-  const notificationRef = adminRTDB.ref(`notifications/${recipientUid}`).push();
-  const notificationId = notificationRef.key;
-  if (!notificationId) {
-    throw new Error("Could not allocate a notification identifier.");
-  }
 
   const atomicUpdates = {
     [`messages/${chatId}/${messageId}`]: messagePayload,
@@ -622,17 +595,6 @@ export async function sendMessage({
     [`chats/${recipientUid}/${senderUid}/lastMessageTime`]: now,
     [`chats/${recipientUid}/${senderUid}/unreadCount`]:
       ServerValue.increment(1),
-    [`notifications/${recipientUid}/${notificationId}`]: {
-      id: notificationId,
-      type: "message",
-      from: senderUid,
-      fromName: senderName,
-      chatId,
-      title: "New message",
-      message: `${senderName} sent you a message.`,
-      createdAt: now,
-      read: false,
-    },
   };
 
   await adminRTDB.ref().update(atomicUpdates);

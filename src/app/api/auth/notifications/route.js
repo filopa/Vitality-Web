@@ -24,6 +24,7 @@ export async function GET(request) {
               notification &&
               typeof notification === "object" &&
               !Array.isArray(notification) &&
+              notification.type !== "message" &&
               notification.read !== true,
           ).length
         : 0;
@@ -36,7 +37,8 @@ export async function GET(request) {
             ([, notification]) =>
               notification &&
               typeof notification === "object" &&
-              !Array.isArray(notification),
+              !Array.isArray(notification) &&
+              notification.type !== "message",
           )
           .map(([id, notification]) => {
             const parsedDate =

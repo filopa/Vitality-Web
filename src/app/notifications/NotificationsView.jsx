@@ -280,7 +280,7 @@ export default function NotificationsView() {
                 { id: "all", label: "All" },
                 { id: "unread", label: "Unread" },
                 { id: "medical", label: "Medical & Family" },
-                { id: "social", label: "Social & Chat" },
+                { id: "social", label: "Social" },
               ].map((tab) => (
                 <button
                   key={tab.id}
